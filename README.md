@@ -134,6 +134,16 @@ Run `node install.mjs` again, or type `/consig-upgrade`. The installer:
 
 Pins still work. Add a path, relative to the config dir, to `"pins"` in the state file, and the installer leaves that file alone.
 
+If `/consig-upgrade` stops because a permission check blocked it (auto mode can treat a write into `~/.claude` as
+weakening oversight), run the upgrade yourself. In a terminal:
+
+```bash
+cd consigliere && git pull && node install.mjs
+```
+
+Or type the same line in Claude Code with a `!` in front, so it runs as your own command. The first interactive run
+asks your two languages; after an upgrade through Claude, `/kickoff` asks them instead.
+
 ## Uninstall
 
 `node uninstall.mjs` removes its hook entries. It deletes each installed file that is still identical to what was installed. An edited file stays, and the uninstaller tells you. It does not revert the recommended settings.

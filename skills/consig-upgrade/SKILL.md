@@ -25,6 +25,10 @@ time.
    user opted into. Passing them again is harmless but never necessary.
 4. `node <repo>/doctor.mjs`.
 
+If a step is denied (a permission rule or the auto-mode classifier, which can read a write into the config dir as
+weakening oversight), stop there and do not try another route. Give the user the one line to type in this session,
+with the real path: `! cd <repo> && git pull --ff-only && node install.mjs`. The `!` runs it as their own command.
+
 ## Report
 
 A checklist, `[x]` for success and `[ ]` for failure, with the real version numbers:
