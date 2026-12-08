@@ -3,6 +3,10 @@
   "private": true,
   "description": "An orchestrator/worker topology for Claude Code, installed with node install.mjs.",
   "license": "Apache-2.0",
+  "scripts": {
+    "ci": "node scripts/ci-local.mjs",
+    "ci:local": "node scripts/ci-local.mjs"
+  },
   "engines": {
     "node": ">=18"
   }

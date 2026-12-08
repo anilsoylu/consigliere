@@ -154,6 +154,10 @@ For contributors. `node scripts/sync-famiglia.mjs` copies famiglia's skills, age
 
 `--check` lists drift, exits 1, and writes nothing. It reports an overlay as stale when famiglia has changed the file it replaces, and as an orphan when famiglia no longer has that file. After you refresh a stale overlay, delete its entry from `famiglia.lock.json` to accept it.
 
+## Checks
+
+For contributors. `npm run ci` runs the suite on the host and in a Linux container (set `CONSIGLIERE_CI_DOCKER_CONTEXT` to use a remote Docker host), plus the famiglia drift check and the release-tag guard. `npm run ci -- --status` records the result on the commit as `local-ci`. Windows is not covered by the local gate; the GitHub workflow can still be started by hand.
+
 ## Limits
 
 - The gate stops mistakes by the root. It is not a sandbox. The edit budget does not look at Bash, so the root can still change a file through a shell command; the rules tell it not to.

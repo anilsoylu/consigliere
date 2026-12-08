@@ -52,6 +52,9 @@ Edited ones are backed up first.
 - The installer no longer sets `CLAUDE_CODE_DISABLE_1M_CONTEXT`, `CLAUDE_CODE_NO_FLICKER`,
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` or `maxEffortLevel`. Values already
   set stay.
+- CI is local: `npm run ci` (`scripts/ci-local.mjs`) runs the tests on the host and in a Linux container, the famiglia
+  drift check and the release guard, and `--status` posts a `local-ci` commit status. The GitHub workflows are
+  `workflow_dispatch` only. The three-OS matrix no longer runs on every push.
 
 ### Removed
 - Hooks: `read-gate.mjs` (Claude Code 2.1.145 and later truncate large reads natively), `git-discipline.mjs`

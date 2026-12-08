@@ -1,9 +1,8 @@
 name: test
 
+# The gate is scripts/ci-local.mjs (local-ci status); jobs stay as the reference list.
 on:
-  push:
-    branches: [master]
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
