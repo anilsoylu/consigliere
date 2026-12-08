@@ -375,7 +375,8 @@ test('registers the famiglia hooks with the absolute interpreter path', () => {
 // /kickoff would add its handler next to ours if it did not recognise ours.
 test('registers the famiglia hooks once, however often it runs and whoever got there first', () => {
   const count = (home, event, name) => JSON.parse(read(settingsPathOf(home))).hooks[event]
-    .flatMap((b) => b.hooks).filter((h) => h.command.includes(`hooks/famiglia/${name}`)).length;
+    // kickoff's installer writes Windows paths with backslashes; ours recognises either form, so count both
+    .flatMap((b) => b.hooks).filter((h) => h.command.replace(/\\/g, '/').includes(`hooks/famiglia/${name}`)).length;
   const home = install();
   install(home);
   assert.equal(count(home, 'PreToolUse', 'guard.py'), 1);
