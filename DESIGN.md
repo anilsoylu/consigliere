@@ -14,7 +14,7 @@ Version 1 ran an advisor. The main loop could take its advice or ignore it. The 
 
 Version 2 moved the tools. The root decided, and subagents made every code change. Its gate denied the root every Bash command that was not on an allow-list.
 
-Version 3 keeps the root out of large code changes and drops the Bash allow-list. In 2.x, a strict gate and a workflow rule sent the model looking for other routes around each denial. Claude Code's auto-mode classifier flags those attempts. In 3.0 the root has a small edit budget, checkpoints at commit, pull request and merge, and a short rule set.
+Version 2.1.339 (the first numbered after the Claude Code release it targets) keeps the root out of large code changes and drops the Bash allow-list. In 2.x, a strict gate and a workflow rule sent the model looking for other routes around each denial. Claude Code's auto-mode classifier flags those attempts. Now the root has a small edit budget, checkpoints at commit, pull request and merge, and a short rule set.
 
 ## The edit budget
 

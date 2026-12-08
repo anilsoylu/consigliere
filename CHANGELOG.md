@@ -4,10 +4,12 @@ Releases are plain `git tag v<major>.<minor>.<patch>`; `manifest.mjs` carries th
 number and `update-check.mjs` compares the two. Entries before this file existed were
 reconstructed from the tag history.
 
-## 3.0.0 — 2026-12-08
+## 2.1.339 — 2026-12-08
 
-Upgrade with `node install.mjs` or `/consig-upgrade`. Files that 2.x installed and 3.0 no longer ships are removed.
-Edited ones are backed up first.
+From this release the version is the Claude Code release consigliere was last tuned and tested against
+(Claude Code 2.1.339 here). It replaces the old numbering, whose last release was 2.16.0; the old tags were removed.
+Reinstall from a fresh clone. Running `node install.mjs` over a 2.x install also works: files 2.x installed and
+this release no longer ships are removed, and edited ones are backed up first.
 
 ### Breaking
 - Skills are now famiglia-agent-skills, synced at commit `7c1320e`, plus `consig-upgrade`. Removed: `grill-me`,

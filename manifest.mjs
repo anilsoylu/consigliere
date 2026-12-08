@@ -7,8 +7,10 @@ import { execFileSync } from 'node:child_process';
 
 // Releases are `git tag v<VERSION>`; update-check.mjs and doctor.mjs both compare against
 // that tag list, so bumping this without tagging makes an installed copy look ahead of
-// upstream. Only vN.N.N sorts — the old `v1-sol` tag is deliberately unsortable.
-export const VERSION = '3.0.0';
+// upstream. Only vN.N.N sorts. The version is the Claude Code release this copy was last
+// tuned and tested against, so a version names where the work stopped. Tags before
+// v2.1.339 used their own numbering and were removed.
+export const VERSION = '2.1.339';
 export const STATE_FILE = '.consigliere-state.json';
 
 // Every file under dir as a sorted, forward-slash path relative to it; none when dir is

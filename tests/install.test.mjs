@@ -485,7 +485,7 @@ function gitBlob(file) {
   } catch { return null; }
 }
 
-// From 3.0 on the state lists every path it placed, so a file a later version stops
+// From 2.1.339 on the state lists every path it placed, so a file a later version stops
 // shipping is removed by name and no list from the past is needed.
 test('removes a path the state lists and this version no longer ships, backing up an edited one', () => {
   const home = install();

@@ -83,7 +83,7 @@ Earlier versions suggested `CLAUDE_CODE_DISABLE_1M_CONTEXT`, `CLAUDE_CODE_NO_FLI
 
 ### Skills
 
-All of famiglia-agent-skills, copied byte for byte at commit `7c1320e` by `node scripts/sync-famiglia.mjs`, plus consigliere's own `consig-upgrade`. That makes 73 skills. Skills from 2.x that famiglia does not ship are gone. See the 3.0.0 entry in [CHANGELOG.md](CHANGELOG.md).
+All of famiglia-agent-skills, copied byte for byte at commit `7c1320e` by `node scripts/sync-famiglia.mjs`, plus consigliere's own `consig-upgrade`. That makes 73 skills. Skills from 2.x that famiglia does not ship are gone. See the 2.1.339 entry in [CHANGELOG.md](CHANGELOG.md).
 
 Four files are consigliere's changes on top of famiglia's. They live in `overlays/`:
 
@@ -128,7 +128,7 @@ They send build and fix steps to a `worker` subagent, and they keep one checklis
 
 Run `node install.mjs` again, or type `/consig-upgrade`. The installer:
 
-- removes files that 2.x installed and 3.0 no longer ships,
+- removes files that 2.x installed and this release no longer ships,
 - backs up any of those you edited: skill files go to `<config>/.consigliere-backup/`, other files get a `.consigliere.bak` suffix,
 - records every installed file and its hash in `.consigliere-state.json`.
 
