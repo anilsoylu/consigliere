@@ -267,6 +267,13 @@ test('a commit of Markdown only passes, and so does one with nothing staged', ()
   assert.equal(flow(pre(session('none'), clean, 'git commit --amend --no-edit'), cfg), '');
 });
 
+test('a commit of files that are not code passes the gate, whatever the extension', () => {
+  const cfg = cfgFixture();
+  for (const file of ['notes.txt', 'logo.png']) {
+    assert.equal(flow(pre(session(`plain-${file}`), stagedRepo(file), COMMIT), cfg), '', file);
+  }
+});
+
 test('commit -a counts tracked changes, and an add in the same command counts what it stages', () => {
   const cfg = cfgFixture();
   const dir = repo();

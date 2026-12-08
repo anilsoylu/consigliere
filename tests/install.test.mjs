@@ -349,7 +349,7 @@ test('aborts with a plain message and installs nothing when there is no Python',
   const run = spawnSync(process.execPath, [INSTALL], { env: envFor(home, { PATH: emptyPath }), encoding: 'utf8' });
 
   assert.notEqual(run.status, 0);
-  assert.match(run.stderr, /Python 3\.8 or newer was not found, so nothing was installed/);
+  assert.match(run.stderr, /Python 3\.9 or newer was not found, so nothing was installed/);
   assert.match(run.stderr, /xcode-select --install/);
   assert.match(run.stderr, /winget install Python\.Python\.3\.12/);
   assert.deepEqual(fs.readdirSync(home), [], 'neither the config dir nor the profile was written');
@@ -393,20 +393,26 @@ test('registers the famiglia hooks once, however often it runs and whoever got t
 
 // What famiglia's profile.py writes, key for key and byte for byte, so /kickoff reads the
 // answers as its own.
-test('writes the kickoff profile in profile.py\'s shape from flags, and defaults when none are given', () => {
+test('writes the kickoff profile in profile.py\'s shape from flags only, never from a guess', () => {
   const flagged = install(null, ['--chat-language', 'Turkish', '--repo-language=German']);
   assert.equal(read(profilePathOf(flagged)), JSON.stringify({ chat_language: 'Turkish', repo_language: 'German' }, null, 2) + '\n');
 
+  // no terminal and no flag: a guess would pass for an answer and /kickoff would never ask
   const detected = install(null, [], { LANG: 'de_DE.UTF-8' });
-  assert.deepEqual(JSON.parse(read(profilePathOf(detected))), { chat_language: 'German', repo_language: 'English' });
+  assert.equal(fs.existsSync(profilePathOf(detected)), false, 'nothing known, nothing written');
 
-  const plain = install(null, [], { LANG: 'C' });
-  assert.deepEqual(JSON.parse(read(profilePathOf(plain))), { chat_language: 'English', repo_language: 'English' });
-  const shown = spawnSync('python3', [path.join(REPO, 'skills', 'kickoff', 'scripts', 'profile.py'), 'show'], { env: envFor(plain), encoding: 'utf8' });
-  assert.equal(shown.status, 0, 'profile.py itself calls it complete');
+  const one = install(null, ['--chat-language', 'Turkish'], { LANG: 'de_DE.UTF-8' });
+  assert.deepEqual(JSON.parse(read(profilePathOf(one))), { chat_language: 'Turkish' }, 'only what the flags provided');
+  const shown = spawnSync('python3', [path.join(REPO, 'skills', 'kickoff', 'scripts', 'profile.py'), 'show'], { env: envFor(one), encoding: 'utf8' });
+  assert.match(shown.stdout, /needs-profile/, 'profile.py still calls it incomplete, so /kickoff asks for the rest');
 });
 
-test('leaves a complete profile alone, and fills only the field that is empty', () => {
+test('says that /kickoff will ask when a non-interactive install is given no profile flags', () => {
+  const out = execFileSync(process.execPath, [INSTALL], { env: envFor(temp()), encoding: 'utf8', stdio: 'pipe' });
+  assert.match(out, /\/kickoff will ask/);
+});
+
+test('leaves a complete profile alone, and fills only the field the flags provide', () => {
   const complete = temp();
   const original = '{"chat_language":   "French",\n "repo_language": "Spanish", "other": 1}';
   write(profilePathOf(complete), original);
@@ -416,7 +422,7 @@ test('leaves a complete profile alone, and fills only the field that is empty', 
 
   const partial = temp();
   write(profilePathOf(partial), JSON.stringify({ chat_language: '', repo_language: 'Italian', other: 1 }));
-  install(partial, [], { LANG: 'tr_TR.UTF-8' });
+  install(partial, ['--chat-language', 'Turkish'], { LANG: 'tr_TR.UTF-8' });
   assert.deepEqual(JSON.parse(read(profilePathOf(partial))), { chat_language: 'Turkish', repo_language: 'Italian', other: 1 });
 });
 

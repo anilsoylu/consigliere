@@ -61,7 +61,11 @@ A single narrow ask ("animate this", "review this diff") goes straight to its ow
 ## Finishing
 
 The user asked for these steps by asking for the work, so on a feature branch take them without asking again:
-`dev-flow` runs `commit-gate`, commit, push the branch, `/cpr` (clean the diff, open the PR), `/review`, merge.
+`dev-flow` runs `commit-gate`, commit, push the branch, `/cpr` (clean the diff, open the PR), `/review`.
+The merge is the one step you ask for. In many projects merging to the default branch publishes the change to real
+users (Vercel, Netlify, Coolify, a deploy workflow), so after `/review` ask in plain words, for example "It's
+reviewed and ready. Shall I publish it?", and say whether the project deploys on merge when you can tell. Merge only
+on a yes.
 `hooks/flow-gate.mjs` enforces the checkpoints: a commit with code needs `commit-gate` first, `gh pr create` needs a
 `cpr`/`clean`/`pr-update`/`pr-ready` run on the branch, `gh pr merge` needs `review`. A deny names the skill to run.
 `guard.py` covers git safety: commits on the default branch and migrations against a remote database are blocked.

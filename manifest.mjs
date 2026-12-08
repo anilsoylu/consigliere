@@ -2,6 +2,7 @@
 // install.mjs, uninstall.mjs, and doctor.mjs all read this, so the three cannot drift.
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 // Releases are `git tag v<VERSION>`; update-check.mjs and doctor.mjs both compare against
@@ -147,17 +148,45 @@ export function famigliaCommand(python, hooksDir, script, args = '') {
   return `${shellQuote(posix(python))} ${shellQuote(posix(path.join(hooksDir, 'famiglia', script)))}${args ? ` ${args}` : ''}`;
 }
 
-// Absolute path of a Python >= 3.8, or null. Asked of the interpreter itself, so a Windows
-// Store stub that exits non-zero, or an old 2.x `python`, is skipped rather than trusted.
-export function findPython(env = process.env) {
+// guard.py and stop-check.py use str.removeprefix/removesuffix, which 3.8 lacks: there they
+// raise, the hooks catch everything and exit 0, and the guard silently does nothing.
+export const MIN_PYTHON = [3, 9];
+export const pythonAtLeast = (version) => {
+  const [major, minor] = String(version).trim().split('.').map(Number);
+  return major > MIN_PYTHON[0] || (major === MIN_PYTHON[0] && minor >= MIN_PYTHON[1]);
+};
+
+// Absolute path of a Python >= MIN_PYTHON, or null. Asked of the interpreter itself, so a
+// Windows Store stub that exits non-zero, or an old 2.x `python`, is skipped rather than
+// trusted. `run` is injectable so the version gate is testable without an old interpreter.
+export function findPython(env = process.env, run = execFileSync) {
   const candidates = [['python3'], ['python'], ...(process.platform === 'win32' ? [['py', '-3']] : [])];
   for (const [command, ...prefix] of candidates) {
     try {
-      const [executable, ok] = execFileSync(command, [...prefix, '-c', 'import sys; print(sys.executable); print(sys.version_info >= (3, 8))'], {
+      const [executable, version] = run(command, [...prefix, '-c', 'import sys; print(sys.executable); print("%d.%d" % sys.version_info[:2])'], {
         env, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'ignore'],
       }).trim().split(/\r?\n/);
-      if (ok === 'True' && executable) return executable;
+      if (executable && pythonAtLeast(version)) return executable;
     } catch {}
   }
   return null;
+}
+
+// The interpreter a registered famiglia hook command starts with, undoing famigliaCommand's quoting.
+export function interpreterOf(command) {
+  const quoted = String(command).match(/^'((?:[^']|'"'"')*)'/);
+  return quoted ? quoted[1].replace(/'"'"'/g, "'") : String(command).trim().split(/\s+/)[0];
+}
+
+// git's blob hash: what LEGACY_2X_FILES holds, and what the state file records per file, so
+// "is this still the file we installed?" is one comparison for both.
+export const blobHash = (buf) => crypto.createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
+
+// Delete a file, then the directories that leaves empty: up to the first one that still holds
+// something, and never past the base directories, which are the harness's own.
+export function removeAndPrune(file, baseDirs) {
+  fs.rmSync(file);
+  for (let dir = path.dirname(file); !baseDirs.includes(dir); dir = path.dirname(dir)) {
+    try { fs.rmdirSync(dir); } catch { break; }
+  }
 }

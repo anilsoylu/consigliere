@@ -6,10 +6,9 @@
 // A file is only deleted when it is still byte-identical to what the installer placed, so
 // anything you wrote or edited yourself is never silently removed.
 import fs from 'node:fs';
-import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STATE_FILE, HOOK_FILES, OBSOLETE_HOOK_FILES, OBSOLETE_AGENT_FILES, OBSOLETE_RULE_FILES, AGENT_FILES, DEFAULT_RULES, FAMIGLIA_HOOK_FILES, famigliaMarker, claudeDir, skillFiles } from './manifest.mjs';
+import { STATE_FILE, HOOK_FILES, OBSOLETE_HOOK_FILES, OBSOLETE_AGENT_FILES, OBSOLETE_RULE_FILES, AGENT_FILES, DEFAULT_RULES, FAMIGLIA_HOOK_FILES, famigliaMarker, claudeDir, skillFiles, blobHash, removeAndPrune } from './manifest.mjs';
 import { LEGACY_2X_FILES } from './legacy-2x-files.mjs';
 
 const REPO = path.dirname(fileURLToPath(import.meta.url));
@@ -22,7 +21,6 @@ const SETTINGS = path.join(CLAUDE, 'settings.json');
 const statePath = path.join(CLAUDE, STATE_FILE);
 
 const log = (...a) => console.log('[consigliere]', ...a);
-const blobHash = (buf) => crypto.createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
 
 let state = {};
 try { state = JSON.parse(fs.readFileSync(statePath, 'utf8')); } catch {}
@@ -52,11 +50,8 @@ for (const [rel, hashes] of known) {
   // a hand-edited state file must not be a way to delete outside the config dir
   if (!path.resolve(file).startsWith(CLAUDE + path.sep) || !fs.existsSync(file)) continue;
   if (!hashes.includes(blobHash(fs.readFileSync(file)))) { log(`kept ${rel} — it differs from what was installed, so it is yours to delete`); continue; }
-  fs.rmSync(file);
+  removeAndPrune(file, BASE_DIRS);
   log(`removed ${rel}`);
-  for (let dir = path.dirname(file); !BASE_DIRS.includes(dir); dir = path.dirname(dir)) {
-    try { fs.rmdirSync(dir); } catch { break; }
-  }
 }
 
 // Left by a version before this one. There is no repo copy left to compare against, so

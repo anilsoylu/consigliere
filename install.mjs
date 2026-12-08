@@ -8,10 +8,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { VERSION, STATE_FILE, HOOK_FILES, OBSOLETE_HOOK_FILES, OBSOLETE_AGENT_FILES, OBSOLETE_RULE_FILES, AGENT_FILES, DEFAULT_RULES, HOOK_ENTRIES, FAMIGLIA_HOOKS, FAMIGLIA_HOOK_FILES, RELEASE_PERMISSIONS, RECOMMENDED_ENV, RECOMMENDED_SETTINGS, claudeDir, hookCommand, famigliaCommand, famigliaMarker, findPython, skillFiles } from './manifest.mjs';
+import { VERSION, STATE_FILE, HOOK_FILES, OBSOLETE_HOOK_FILES, OBSOLETE_AGENT_FILES, OBSOLETE_RULE_FILES, AGENT_FILES, DEFAULT_RULES, HOOK_ENTRIES, FAMIGLIA_HOOKS, FAMIGLIA_HOOK_FILES, RELEASE_PERMISSIONS, RECOMMENDED_ENV, RECOMMENDED_SETTINGS, claudeDir, hookCommand, famigliaCommand, famigliaMarker, findPython, skillFiles, blobHash, removeAndPrune } from './manifest.mjs';
 import { LEGACY_2X_FILES } from './legacy-2x-files.mjs';
 
 const REPO = path.dirname(fileURLToPath(import.meta.url));
@@ -63,7 +62,7 @@ for (const a of argv.filter((a) => a.startsWith('--') && !OPTIONAL_FLAGS.include
 // to install at all rather than ship a safety net with a hole in it.
 const python = findPython();
 if (!python) {
-  console.error(`[consigliere] Python 3.8 or newer was not found, so nothing was installed.
+  console.error(`[consigliere] Python 3.9 or newer was not found, so nothing was installed.
 
 Python runs the safety hooks (they stop dangerous git and shell commands before they run)
 and a few of the skills. Install it, then run node install.mjs again:
@@ -88,20 +87,22 @@ async function ensureProfile() {
   if (!questions.length) return;
   const interactive = process.stdin.isTTY && process.stdout.isTTY;
   const rl = interactive ? readline.createInterface({ input: process.stdin, output: process.stdout }) : null;
+  const filled = [];
   for (const [key, flag, question, fallback] of questions) {
     const given = argValue(flag)?.trim();
-    data[key] = given || (rl ? (await rl.question(`${question} [${fallback}]: `)).trim() || fallback : fallback);
+    // Without a terminal a guess would pass for an answer, and /kickoff asks only for what is missing.
+    const value = given || (rl ? (await rl.question(`${question} [${fallback}]: `)).trim() || fallback : '');
+    if (value) { data[key] = value; filled.push([key]); }
   }
   rl?.close();
+  if (filled.length < questions.length && !interactive) log('no terminal and no --chat-language/--repo-language for the rest, so /kickoff will ask for the missing profile fields');
+  if (!filled.length) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
-  log(`saved ${questions.map(([key]) => `${key}=${data[key]}`).join(', ')} in ${file} (famiglia's /kickoff reads it)`);
+  log(`saved ${filled.map(([key]) => `${key}=${data[key]}`).join(', ')} in ${file} (famiglia's /kickoff reads it)`);
 }
 await ensureProfile();
 
-// git's blob hash: what LEGACY_2X_FILES holds, and what the state file records per file, so
-// "is this still the file we installed?" is one comparison for both.
-const blobHash = (buf) => crypto.createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
 // Every path an earlier install placed, with the hash it placed. A state file from before
 // this list existed is a 2.x install: the list generated from its last release stands in.
 const previous = isObject(state.files) ? state.files : (state.version ? LEGACY_2X_FILES : {});
@@ -185,12 +186,8 @@ for (const [rel, hash] of Object.entries(previous)) {
       log(`backed up ${rel} → .consigliere-backup/${rel}`);
     } else backup(file);
   }
-  fs.rmSync(file);
+  removeAndPrune(file, BASE_DIRS);
   removedStale++;
-  // up to the first directory that still holds something, never past the harness's own
-  for (let dir = path.dirname(file); !BASE_DIRS.includes(dir); dir = path.dirname(dir)) {
-    try { fs.rmdirSync(dir); } catch { break; }
-  }
 }
 if (removedStale) log(`removed ${removedStale} file${removedStale === 1 ? '' : 's'} an earlier version installed and this one no longer ships`);
 

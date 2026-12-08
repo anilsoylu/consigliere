@@ -13,7 +13,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cfgDir, git, isBudgeted, stateDir } from './config-dir.mjs';
+import { cfgDir, git, isBudgeted, isCode, stateDir } from './config-dir.mjs';
 
 let payload = {};
 try { payload = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { process.exit(0); }
@@ -168,7 +168,7 @@ if (commit && hasSkill('commit-gate')) {
     if (/\bgit\s+(?:-C\s+\S+\s+)?add\b/.test(cmd.slice(0, commit.index))) {
       names.push(...git(dir, 'diff', '--name-only').split('\n'), ...git(dir, 'ls-files', '--others', '--exclude-standard').split('\n'));
     }
-    if (names.some((n) => n && !/\.mdx?$/i.test(n))) {
+    if (names.some((n) => n && isCode(n))) {
       deny('This commit includes code and the commit-gate skill has not run on this diff since the last commit. Run the commit-gate skill on it first (dev-flow runs it in a worker), then commit.');
     }
   }

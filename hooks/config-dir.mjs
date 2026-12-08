@@ -59,6 +59,9 @@ export function stateDir() {
 
 const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|rb|php|java|kt|swift|c|h|cpp|hpp|cc|vue|svelte|astro|css|scss|sass|less|html|sql|sh|json|ya?ml|toml)$/;
 
+// Code or config by extension; the commit gate asks the same question as the edit budget.
+export const isCode = (name) => CODE.test(name.replace(/\\/g, '/').toLowerCase());
+
 // Code or config the root's edit budget applies to. Prose, plans, scratch space and Claude's
 // own config are exempt before anything is counted.
 export function isBudgeted(raw) {
@@ -67,5 +70,5 @@ export function isBudgeted(raw) {
   if (/\.(md|mdx|txt)$/.test(file) || /\/plans\//.test(file) || /\/\.claude\//.test(file)) return false;
   // The trailing separator is deliberate: a bare prefix would also exempt /tmpfoo/x.ts.
   const exempt = [os.tmpdir(), '/tmp', cfgDir()].map((p) => `${norm(canon(p)).replace(/\/$/, '')}/`);
-  return !exempt.some((p) => file.startsWith(p)) && CODE.test(file);
+  return !exempt.some((p) => file.startsWith(p)) && isCode(file);
 }

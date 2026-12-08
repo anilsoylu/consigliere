@@ -24,7 +24,7 @@ Hooks enforce three checkpoints:
 
 - Before a commit that contains code, `commit-gate` runs on the diff.
 - Before a pull request opens, a handoff skill (`cpr`, `clean`, `pr-update` or `pr-ready`) runs on the branch.
-- Before a merge, `review` runs.
+- Before a merge, `review` runs, and then the root asks you whether to publish: in many projects a merge goes live.
 
 The root asks you first before a force push, a history rewrite on a shared branch, or anything that touches production. If a merge is still blocked, it gives you the pull request link and tells you to press "Merge".
 
@@ -47,7 +47,7 @@ Pushes, pull requests and merges run in the root. A named subagent sees only its
 ## Requirements
 
 - Claude Code, a current version. Node ships with it, and the hooks use it.
-- Python 3.8 or newer, as `python3`, `python`, or `py -3` on Windows. famiglia's `guard.py` and `stop-check.py` hooks and several skills need it.
+- Python 3.9 or newer, as `python3`, `python`, or `py -3` on Windows. famiglia's `guard.py` and `stop-check.py` hooks and several skills need it.
 - Some skills need bash.
 
 The installer checks for Python before it writes anything. If it finds none, it stops and prints how to install it.

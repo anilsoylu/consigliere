@@ -6,7 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { STATE_FILE, HOOK_FILES, AGENT_FILES, DEFAULT_RULES, HOOK_ENTRIES, FAMIGLIA_HOOKS, FAMIGLIA_HOOK_FILES, famigliaMarker, RELEASE_PERMISSIONS, RECOMMENDED_ENV, RECOMMENDED_SETTINGS, claudeDir as resolveClaudeDir, hookCommand, findPython, skillFiles } from './manifest.mjs';
+import { STATE_FILE, HOOK_FILES, AGENT_FILES, DEFAULT_RULES, HOOK_ENTRIES, FAMIGLIA_HOOKS, FAMIGLIA_HOOK_FILES, famigliaMarker, RELEASE_PERMISSIONS, RECOMMENDED_ENV, RECOMMENDED_SETTINGS, claudeDir as resolveClaudeDir, hookCommand, findPython, skillFiles, interpreterOf, pythonAtLeast } from './manifest.mjs';
 
 const REPO = path.dirname(fileURLToPath(import.meta.url));
 const USAGE = `Usage: node doctor.mjs [--json] [--probe]
@@ -231,8 +231,25 @@ export function runChecks(options = {}) {
       if (entries.length !== 1) unregistered.push(`${event}:${script}${entries.length ? ` (${entries.length} entries)` : ''}`);
     }
   }
+  // The interpreter is baked into each registered command, so a Python upgrade that removes
+  // it leaves a guard that never starts and says nothing.
+  const brokenPython = new Set();
+  if (settingsUsable) {
+    for (const [event, , script] of FAMIGLIA_HOOKS) {
+      for (const hook of (settings.hooks?.[event] || []).flatMap((block) => block.hooks)) {
+        if (!String(hook.command || '').replace(/\\/g, '/').includes(famigliaMarker(script))) continue;
+        const interpreter = interpreterOf(hook.command);
+        try {
+          const version = execFileSync(interpreter, ['-c', 'import sys; print("%d.%d" % sys.version_info[:2])'], { env: options.env ?? process.env, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'ignore'] });
+          if (!pythonAtLeast(version)) brokenPython.add(interpreter);
+        } catch { brokenPython.add(interpreter); }
+      }
+    }
+  }
   checks.push(
-    famiglia.missing.length
+    brokenPython.size
+      ? status('fail', 'famiglia hooks', `the interpreter a registered hook runs with is missing, broken or older than 3.9: ${list([...brokenPython])}. The guard and stop hooks cannot start; rerun node install.mjs`)
+      : famiglia.missing.length
       ? status('warn', 'famiglia hooks', `missing: ${list(famiglia.missing)}; rerun node install.mjs`)
       : famiglia.modified.length
         ? status('warn', 'famiglia hooks', `differ from this repo: ${list(famiglia.modified)}; rerun node install.mjs to restore`)
@@ -304,7 +321,7 @@ export function runChecks(options = {}) {
   checks.push(
     python
       ? status('pass', 'python', `${python} runs the guard and stop hooks`)
-      : status('fail', 'python', 'no Python 3.8 or newer found; the guard and stop hooks cannot run and a missing interpreter fails them silently. Install Python (xcode-select --install, python.org, winget install Python.Python.3.12, or your package manager) and rerun node install.mjs')
+      : status('fail', 'python', 'no Python 3.9 or newer found; the guard and stop hooks cannot run and a missing interpreter fails them silently. Install Python (xcode-select --install, python.org, winget install Python.Python.3.12, or your package manager) and rerun node install.mjs')
   );
 
   // The same comparison update-check.mjs makes, for anyone who does not want the hook — or

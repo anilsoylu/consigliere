@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { runChecks, summarize, compareTags, assessProbe, probeArgs } from '../doctor.mjs';
-import { VERSION, STATE_FILE, HOOK_FILES, AGENT_FILES, DEFAULT_RULES, HOOK_ENTRIES, FAMIGLIA_HOOKS, FAMIGLIA_HOOK_FILES, RELEASE_PERMISSIONS, RECOMMENDED_ENV, RECOMMENDED_SETTINGS, hookCommand } from '../manifest.mjs';
+import { VERSION, STATE_FILE, HOOK_FILES, AGENT_FILES, DEFAULT_RULES, HOOK_ENTRIES, FAMIGLIA_HOOKS, FAMIGLIA_HOOK_FILES, RELEASE_PERMISSIONS, RECOMMENDED_ENV, RECOMMENDED_SETTINGS, hookCommand, findPython, pythonAtLeast, interpreterOf } from '../manifest.mjs';
 
 const DOCTOR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'doctor.mjs');
 const temps = [];
@@ -28,8 +28,9 @@ function writeFile(file, content = '') {
 }
 
 // hooks and rules carry their filename as content so a byte mismatch is easy to stage
-// A stand-in interpreter: runChecks would otherwise look for a real one on the PATH it is given.
-const PYTHON = '/usr/bin/python3';
+// The interpreter the registered hook commands name. The doctor now runs it, so it must be a
+// real one on this machine: /usr/bin/python3 does not exist on the Windows CI runner.
+const PYTHON = findPython() ?? '/usr/bin/python3';
 // two skills, one with a nested file: the doctor walks whatever the repo holds
 const SKILLS = { alpha: ['SKILL.md', 'references/deep.md'], beta: ['SKILL.md'] };
 
@@ -476,6 +477,37 @@ test('counts the skills a clean install holds', () => {
   assert.match(check(run(home, makeRepoFixture()), 'skills').detail, /all 2 skills are installed/);
 });
 
+test('Python 3.9 is the floor: 3.8 is rejected, 3.9 and newer accepted, with no real 3.8 needed', () => {
+  assert.equal(pythonAtLeast('3.8'), false);
+  assert.equal(pythonAtLeast('2.7'), false);
+  assert.equal(pythonAtLeast('3.9'), true);
+  assert.equal(pythonAtLeast('3.12'), true);
+  const asking = (version) => () => `/opt/python\n${version}\n`;
+  assert.equal(findPython({}, asking('3.8')), null);
+  assert.equal(findPython({}, asking('3.9')), '/opt/python');
+});
+
+test('interpreterOf undoes the quoting famigliaCommand applies', () => {
+  assert.equal(interpreterOf('/usr/bin/python3 /h/famiglia/guard.py'), '/usr/bin/python3');
+  assert.equal(interpreterOf(`'/my py/python3' '/h/guard.py' --enforce`), '/my py/python3');
+});
+
+test('fails when the interpreter a registered famiglia hook runs with no longer exists', () => {
+  const home = temp('consigliere-doctor-');
+  installDefaultFiles(home);
+  const claude = path.join(home, '.claude');
+  const settings = JSON.parse(fs.readFileSync(path.join(claude, 'settings.json'), 'utf8'));
+  const gone = path.join(temp('consigliere-gone-'), 'bin', 'python3');
+  for (const block of settings.hooks.PreToolUse) {
+    for (const hook of block.hooks) hook.command = hook.command.replace(PYTHON, gone);
+  }
+  writeFile(path.join(claude, 'settings.json'), JSON.stringify(settings));
+  const broken = check(run(home, makeRepoFixture()), 'famiglia hooks');
+  assert.equal(broken.level, 'fail');
+  assert.ok(broken.detail.includes(gone));
+  assert.match(broken.detail, /rerun node install\.mjs/);
+});
+
 test('warns when a famiglia hook file is missing, edited, or not registered exactly once', () => {
   const home = temp('consigliere-doctor-');
   installDefaultFiles(home);
@@ -507,7 +539,7 @@ test('fails when no Python interpreter is found', () => {
   const python = check(runChecks({ home, repo: makeRepoFixture(), env: {}, python: null }), 'python');
 
   assert.equal(python.level, 'fail');
-  assert.match(python.detail, /no Python 3\.8 or newer/);
+  assert.match(python.detail, /no Python 3\.9 or newer/);
   assert.equal(check(run(home, makeRepoFixture()), 'python').level, 'pass');
 });
 

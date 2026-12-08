@@ -14,10 +14,10 @@ Edited ones are backed up first.
   `implement-review-verify`, `merge-readiness`, `ralph-protocol`, `shadcn`, `systematic-debugging`, `wizard` and
   `yagni`. `clean`, `cpr`, `pr-update`, `pr-ready`, `optimize`, `perf`, `review`, `grilling` and `almost-paid` are
   famiglia's versions.
-- Python 3.8 or newer is required (`python3`, `python`, or `py -3` on Windows). The installer stops with nothing
+- Python 3.9 or newer is required (`python3`, `python`, or `py -3` on Windows). The installer stops with nothing
   written when it finds none.
 - The Bash allow-list in `orchestrator-gate.mjs` is gone. The gate checks only the root's edit budget.
-- The review order is commit-gate, commit, `/cpr`, `/review`, merge.
+- The review order is commit-gate, commit, `/cpr`, `/review`, then merge after the user says yes.
 - `--with-workflow` and `--with-merge-readiness` are removed. `--with-release-permissions` stays.
 - `rules/workflow.md` is removed.
 
