@@ -1,74 +1,56 @@
 # Consigliere
 
-An orchestrator/worker topology for Claude Code. The root session decides and delegates; every code change happens in a subagent.
+Consigliere is a set of rules, skills, agents and Claude Code hooks for people who ask for software in plain words. You say what you want. The root session picks the flow, decides the design, and hands code work to subagents. Hooks stop the steps that must not be skipped: a commit with code, a pull request, a merge.
 
-What holds that split is a `PreToolUse` hook rather than a prompt. `orchestrator-gate.mjs` denies the root every source edit and every command outside a closed allow-list, so delegation is structural — not a convention the model can talk itself out of halfway through a task. It runs entirely inside Claude Code: no second vendor, no API key, no plugin, no login.
+Most skills come from [famiglia-agent-skills](https://github.com/anilsoylu/famiglia-agent-skills). Everything installs under `~/.claude`, or wherever `CLAUDE_CONFIG_DIR` points.
 
-## Why
+## What happens when you ask
 
-Authority has to sit where the tools are not. Version 1 ran an advisor whose advice the main loop could take or ignore, and its gate covered only `Edit`, `Write` and `MultiEdit`, so an unconsulted decision still reached the repository through Bash. Version 2 moves the tools instead of adding advice: the root holds the decisions, the subagents hold the write access.
+You do not need to name a skill. The root reads the request, starts the flow that fits, and tells you in one sentence what it is doing.
+
+| You ask for | What runs |
+| --- | --- |
+| How something looks or feels: a screen, mobile, polish | `ui-flow` |
+| A new feature, or something that is broken | `dev-flow`. Bigger work starts with a plan. |
+| Whether it is ready, whether it can ship, whether it is safe | `dev-flow`, end stage: the production-readiness audit |
+| Something is slow | `perf` |
+| A new project, or a repo whose `CLAUDE.md` has no kickoff block | `kickoff`, before any change |
+
+A narrow request goes straight to its own skill, such as "animate this" or "review this diff".
+
+Bigger work is saved as a plan in `plans/`: a checklist of tasks. After a task is done the root suggests `/clear`, and the next session starts at the first unchecked task.
+
+Hooks enforce three checkpoints:
+
+- Before a commit that contains code, `commit-gate` runs on the diff.
+- Before a pull request opens, a handoff skill (`cpr`, `clean`, `pr-update` or `pr-ready`) runs on the branch.
+- Before a merge, `review` runs.
+
+The root asks you first before a force push, a history rewrite on a shared branch, or anything that touches production. If a merge is still blocked, it gives you the pull request link and tells you to press "Merge".
 
 ## How it works
 
-```
-                        Opus 5.5
-                    root / orchestrator
-                             |
-    +-----------+-----------+-----------+-----------+
-    |           |           |           |           |
-explorer     reader    researcher     fork       worker
- Sonnet       Haiku       Opus      inherits      Opus
-read-only   read-only   read-only    writes      writes
-    |           |           |           |           |
-    +-----------+-----------+-----------+-----------+
-                             |
-                          tester
-                           Opus
-                             |
-                         reviewer
-                           Opus
-                             |
-                             v
-                        Opus 5.5
-                    integrate + verify
-```
+The root (`opus`) picks the flow, decides the design, writes each brief, and then integrates and verifies the results. It makes small edits itself, within its edit budget. Other work goes to subagents:
 
-That tree is not a convention the root is asked to follow. It cannot write source at all, so the only path from a decision to the repository runs through one of those roles. Everything installs under `~/.claude`, or wherever `CLAUDE_CONFIG_DIR` points; [DESIGN.md](DESIGN.md) covers why each piece is shaped the way it is, and you should read it before you change a hook.
+- `explorer` finds code when its location is unknown.
+- `reader` reads named files and returns the facts asked for, so a large file stays out of the root's context.
+- `researcher` looks up docs and versions.
+- `writer` writes prose that leaves the session: PR text, changelog entries, release notes.
+- `worker` writes or fixes code past the small-edit limit.
+- `tester` writes and runs tests. It edits test files only.
+- `reviewer` reads a finished diff. It runs fresh and does not see the plan behind the change.
 
-## The roles
+Results come back to the root. It reads the diff and checks it against the brief. A subagent's summary is a claim, not proof.
 
-| Role | Model | Effort | Tools | Writes |
-| --- | --- | --- | --- | --- |
-| `worker` | opus | xhigh | Read, Write, Edit, MultiEdit, Bash, Grep, Glob, Skill | yes |
-| `tester` | opus | medium | Read, Edit, Bash, Grep, Glob | tests only |
-| `explorer` | sonnet | medium | Read, Grep, Glob | no |
-| `reader` | haiku | low | Read, Grep, Glob | no |
-| `researcher` | opus | medium | Read, Grep, Glob, WebFetch, WebSearch | no |
-| `reviewer` | opus | xhigh | Read, Grep, Glob | no |
-
-`rules/orchestrator.md` ships with the package and holds the rest: what the root owns, the six-part contract every delegation carries, what a subagent escalates instead of deciding, and the five-field report each one returns.
-
-## What's installed
-
-| Hook | What it does |
-| --- | --- |
-| `orchestrator-gate.mjs` | denies the root's source edits and every command outside the read-only, verifier, git and gh allow-lists |
-| `read-gate.mjs` | denies the root a `Read` over 350 lines without `limit`, routing the question to `reader` |
-| `review-tier.mjs` | reads a diff and prints the review effort tier: `none`, `medium`, `high`, `xhigh` |
-| `git-discipline.mjs` | the branch, the conventional subject, the review → `/cpr` order, leased force-pushes |
-| `commit-language.mjs` | blocks a `git commit` or `gh pr create` whose message reads as Turkish |
-| `comment-ratio.mjs` | nudges when an edit lands more comment lines than code |
-| `plan-capture.mjs` | copies an approved plan-mode plan into `plans/`, numbered and indexed |
-| `update-check.mjs` | one line at session start when a newer tag exists upstream |
-
-- **Rules:** `orchestrator.md`, the behavioral spec Claude reads every session, and `coding-discipline.md` — minimum code, surgical edits, comments as a last resort, plain repo prose.
-- **Skills:** `shadcn`, `grilling` with `/grill-me`, `systematic-debugging`, `implement-review-verify`, `review`, `/consig-upgrade`, `/yagni`, `/wizard`, `/almost-paid`.
+Pushes, pull requests and merges run in the root. A named subagent sees only its brief, not your request, so Claude Code's auto-mode classifier reads its push as unasked. When such a step has to run off the main thread, the root uses a `fork`, which carries the conversation.
 
 ## Requirements
 
-- **Claude Code 2.1.267 or newer** (ships Node). That is it, unless you run `/almost-paid`: its steps 3 and 5 call `tools/cohort_value.py`, which needs `python3` on `PATH` and nothing beyond the standard library. Older builds dropped the `effort:` line on the models these agents name, so the ladder read as configured and ran flat. `node doctor.mjs` warns when the CLI it finds is below that. The `opus` alias the agents name resolves to Opus 5.5 from 2.1.280; older builds run those roles on Opus 5.
-- **macOS, Linux, or Windows.** Every hook is Node and every installed hook command is `node "<absolute path>"`, so nothing here needs bash. The test suite runs on all three in CI.
-- *Optional, only for `--with-workflow`:* the **ralph-loop plugin** — `/plugin install ralph-loop@claude-plugins-official`.
+- Claude Code, a current version. Node ships with it, and the hooks use it.
+- Python 3.8 or newer, as `python3`, `python`, or `py -3` on Windows. famiglia's `guard.py` and `stop-check.py` hooks and several skills need it.
+- Some skills need bash.
+
+The installer checks for Python before it writes anything. If it finds none, it stops and prints how to install it.
 
 ## Install
 
@@ -76,77 +58,98 @@ That tree is not a convention the root is asked to follow. It cannot write sourc
 git clone https://github.com/anilsoylu/consigliere.git && cd consigliere && node install.mjs
 ```
 
-The installer is idempotent. It backs up `settings.json` and any file it would overwrite (`.consigliere.bak`), merges its hooks without touching yours, and writes the settings below. Restart Claude Code afterward: the agent registry is read at startup, so the six roles do not exist until the next `claude`.
+The first run asks two questions: the language Claude replies to you in, and the language of everything written into repos (default English). Your answers go to `~/.config/kickoff/profile.json`, the file famiglia's `/kickoff` reads. Without a terminal, pass `--chat-language` and `--repo-language`, or accept the defaults.
 
-```json
-{
-  "env": {
-    "CLAUDE_CODE_DISABLE_1M_CONTEXT": "1",
-    "CLAUDE_CODE_NO_FLICKER": "1",
-    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-    "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "1"
-  },
-  "includeCoAuthoredBy": false,
-  "syncClaudeAiSkills": false,
-  "syncClaudeAiPlugins": false,
-  "model": "claude-opus-5-5",
-  "subagentPromptCacheTtl": "1h",
-  "maxEffortLevel": "xhigh"
-}
-```
+The hooks are registered during install. A later `/kickoff` finds them and adds nothing.
 
-Those are filled in **only where you have no value of your own**, and the uninstaller reverts none of them, because a filled gap is indistinguishable from a choice later. [DESIGN.md](DESIGN.md#the-recommended-settings) says what each key buys and which three env keys are deliberately left empty.
+The installer is safe to run again. It backs up `settings.json` and any file you edited before it replaces it, and it merges its hooks without touching yours. Restart Claude Code afterward.
 
-`node doctor.mjs` byte-compares every installed file against this repo; `--probe` adds one short Haiku run that verifies the gate's assumption against the Claude Code you have; `--json` is machine-readable. It reports a file you customized rather than flagging it, and exits non-zero only for hard failures such as an unusable `settings.json`; an incomplete install is a warning you fix by re-running the installer.
+### Recommended settings
 
-## Optional extras
+The installer fills these in only where you have no value of your own. It never changes a value you set.
 
-| Extra | What it adds | How |
-| --- | --- | --- |
-| Workflow rule | `workflow.md` and the `ralph-protocol` skill: bounded execution loops, `tasks/todo.md` plans, a verifier hierarchy, plus the `/clean`, `/pr-update`, `/cpr`, `/pr-ready`, `/optimize` and `/perf` handoff skills | `node install.mjs --with-workflow` |
-| Merge-readiness graph | `/merge-readiness`: four lenses read the diff in parallel, then every finding goes to a judge that did not write it and is told to refute it. Up to 13 agents a run, so nothing routes here on its own | `node install.mjs --with-merge-readiness` |
-| Release allow rules | eight `Bash(...)` entries in `permissions.allow` so an unattended release is not stopped at its first push — see [Auto mode](#auto-mode) | `node install.mjs --with-release-permissions` |
-| implement-review-verify | one contract as a graph: a worker implements, a reviewer and a tester judge at one barrier, one fix round closes the findings. Five agents at most | ships by default |
-| review | the one review path: the tier check, one reviewer, then `review-lint.mjs` on what came back. `[ADOPT]` blocks the merge, `[NOTE]` ships as a follow-up; the reviewer closes with an Inefficiency pass whose items ship as `[NOTE]` | ships by default |
+- `env.CLAUDE_CODE_SUBAGENT_MODEL` is `sonnet`. This is a default only. An agent's own `model:` wins.
+- `attribution` is `{ "commit": "", "pr": "" }`. Commits and pull requests get no Co-Authored-By line. This replaces `includeCoAuthoredBy`, which Claude Code deprecated.
+- `model` is `opus` for the root.
+- `subagentPromptCacheTtl` is `1h`.
+- `syncClaudeAiSkills` and `syncClaudeAiPlugins` are `false`.
+- `skillOverrides` sets `name-only` on these non-code skills: ai-seo, analytics, competitors, content-strategy, copywriting, cro, lead-magnets, link-building, programmatic-seo, schema, seo-audit, site-architecture, seo-agency, product-growth-audit, onboarding-optimization and almost-paid. `name-only` keeps the name in the skill list and keeps the description out of every session.
 
-## Auto mode
+Earlier versions suggested `CLAUDE_CODE_DISABLE_1M_CONTEXT`, `CLAUDE_CODE_NO_FLICKER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` and `maxEffortLevel`. The installer no longer sets them, and values already in your `settings.json` stay. Two notes: `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` also turns off Remote Control, and the 1M context window is the default on Opus 5.5, which long sessions use.
 
-Consigliere ships no `autoMode` block. Claude Code's classifier reads the same instruction files Claude does, so the rules this package installs are already policy; restating them under `autoMode` would be a second, drift-prone encoding of one policy.
+`node doctor.mjs` checks the installed skills and the seven agents, and that famiglia's hooks are registered once. It fails when Python is missing. It warns when `includeCoAuthoredBy` is set without `attribution`, and when `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` is set, because that overrides every agent's model. `--json` is machine-readable; `--probe` adds one short headless run that checks the gate's payload assumption against your Claude Code.
 
-What the rules cannot express is your infrastructure, and that is yours to write in `~/.claude/settings.json`. Start with `environment`, the only field that clears the `hard_deny` exfiltration rule. Keep the literal `"$defaults"` in every list. Reach for `allow` last, since an entry there is a mandatory exception that overrides matching soft denies. `claude auto-mode defaults`, `config` and `critique` print the built-in rules, what you actually get, and the ambiguous entries in your own.
+## What's installed
 
-## Updating
+### Skills
 
-```bash
-cd consigliere && git pull && node install.mjs
-```
+All of famiglia-agent-skills, copied byte for byte at commit `7c1320e` by `node scripts/sync-famiglia.mjs`, plus consigliere's own `consig-upgrade`. That makes 73 skills. Skills from 2.x that famiglia does not ship are gone. See the 3.0.0 entry in [CHANGELOG.md](CHANGELOG.md).
 
-Or type `/consig-upgrade`, which runs that in the clone the state file records, then the doctor, and reports what changed. Re-running the installer is the whole update: the optional assets you opted into are recorded in the state file and reinstalled every run.
+Four files are consigliere's changes on top of famiglia's. They live in `overlays/`:
 
-If you changed an installed file on purpose, add it to `"pins": ["agents/reviewer.md"]` in `~/.claude/.consigliere-state.json` and the installer will leave it alone. Paths are relative to the config dir. `install.mjs` prints a line for each file it kept and `node doctor.mjs` counts a pinned file as a pass rather than drift. Without a pin, each upgrade restores this repo's copy over yours and leaves a `.consigliere.bak`. `uninstall.mjs` ignores `pins` and removes everything it installed.
+- `ui-flow/SKILL.md`
+- `dev-flow/SKILL.md` and `dev-flow/stages.md`
+- kickoff's `worker` agent
+
+They send build and fix steps to a `worker` subagent, and they keep one checklist plan in `plans/`.
+
+### Rules
+
+- `orchestrator.md`: what the root owns, the routing table, the brief every delegation carries, and what to do when a deny arrives.
+- `coding-discipline.md`: minimum code, surgical edits, comments only where needed, and plain prose in the repo.
+
+### Agents
+
+| Role | Model | Effort | Tools | Writes |
+| --- | --- | --- | --- | --- |
+| `worker` | sonnet | medium | Read, Write, Edit, Bash, Grep, Glob, Skill | yes |
+| `tester` | sonnet | high | Read, Write, Edit, Bash, Grep, Glob | tests only |
+| `explorer` | sonnet | medium | Read, Grep, Glob | no |
+| `reader` | haiku | low | Read, Grep, Glob | no |
+| `researcher` | sonnet | medium | Read, Grep, Glob, WebFetch, WebSearch | no |
+| `writer` | haiku | medium | Read, Grep, Glob, Skill | no, returns text |
+| `reviewer` | opus | high | Read, Grep, Glob | no |
+
+### Hooks
+
+- `orchestrator-gate.mjs` sets the root's edit budget. The root may change at most 40 lines per edit, and touch at most 2 code or config files before the next commit. Markdown, `plans/`, temp files, `.claude/` folders and the config dir do not count. Subagents are never limited. The gate checks `Edit`, `Write` and `MultiEdit` only. It goes inert when `rules/orchestrator.md` is not installed.
+- `flow-gate.mjs` enforces the three checkpoints above, and skips one whose skill is not installed. It denies root code edits in a repo without a kickoff block, until kickoff runs, and stops a named subagent from pushing, opening a pull request or merging. At session start it names the next unchecked task in the newest plan.
+- `commit-language.mjs` blocks a commit, tag, or pull request text written in Turkish. It applies only when your repo language is English and your chat language is Turkish, as set in `~/.config/kickoff/profile.json`.
+- `comment-ratio.mjs` nudges when an edit adds more comment lines than code. It never blocks.
+- `update-check.mjs` shows one line at session start when a newer tag exists, and names `/consig-upgrade`.
+- famiglia's `guard.py`, under `hooks/famiglia/`, blocks commits on the default branch and migrations against a database that is not local. It asks before force, delete and mirror pushes.
+- famiglia's `stop-check.py`, under `hooks/famiglia/`, is installed with `--enforce`. When a session stops on a feature branch with uncommitted changes or unpushed commits, it blocks the stop once and asks the root to finish with `dev-flow` or say what remains. Past 150k tokens of context it suggests `/clear` when the work is done and `/compact` when it isn't.
+
+### Optional
+
+`node install.mjs --with-release-permissions` adds eight `Bash(...)` entries to `permissions.allow`: `git push`, `git tag`, `gh pr create`, `gh pr ready`, `gh pr edit`, `gh pr merge`, `gh pr reopen` and `gh release create`. The installer remembers the flag. Without it, the installer writes no `permissions` block.
+
+## Upgrading from 2.x
+
+Run `node install.mjs` again, or type `/consig-upgrade`. The installer:
+
+- removes files that 2.x installed and 3.0 no longer ships,
+- backs up any of those you edited: skill files go to `<config>/.consigliere-backup/`, other files get a `.consigliere.bak` suffix,
+- records every installed file and its hash in `.consigliere-state.json`.
+
+Pins still work. Add a path, relative to the config dir, to `"pins"` in the state file, and the installer leaves that file alone.
 
 ## Uninstall
 
-`node uninstall.mjs` strips only its own hook entries from `settings.json` and leaves your backups in place. It does not revert the recommended settings, and it deletes an installed file only while that file is still byte-identical to this repo's copy — edit one and the uninstaller keeps it and tells you.
+`node uninstall.mjs` removes its hook entries. It deletes each installed file that is still identical to what was installed. An edited file stays, and the uninstaller tells you. It does not revert the recommended settings.
+
+## Keeping in sync with famiglia
+
+For contributors. `node scripts/sync-famiglia.mjs` copies famiglia's skills, agents, LICENSES and the two Python hooks at the commit in `famiglia.lock.json`. It removes files in the directories it owns that famiglia does not ship. `--from` and `--ref` pick a different famiglia clone or commit.
+
+`--check` lists drift, exits 1, and writes nothing. It reports an overlay as stale when famiglia has changed the file it replaces, and as an orphan when famiglia no longer has that file. After you refresh a stale overlay, delete its entry from `famiglia.lock.json` to accept it.
 
 ## Limits
 
-- **Model overrides:** `/merge-readiness` settles disputed findings on Fable, and on a plan that can't reach Fable, Claude Code silently falls back to the inherited model. `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` and `CLAUDE_CODE_SUBAGENT_MODEL` override `model:` in every agent file, so leave them unset; `node doctor.mjs` warns when either is set. See [Requirements](#requirements).
-- **The gate is a boundary, not a sandbox.** It reads the command text, so it stops the root's mistakes rather than a determined bypass; a worker holds every tool the root gave up.
-- **Two skills still need a POSIX shell, and one needs Python:** `wizard` generates bash around `template.sh`, and `systematic-debugging` bisects test pollution with `find-polluter.sh`. On Windows, run those two under Git Bash or WSL. `almost-paid` prices its cohorts with `tools/cohort_value.py`, so steps 3 and 5 need `python3` on `PATH` (standard library only, no packages).
-- **The auto-mode classifier can still deny a push, merge or tag.** The gate allowing a command is not the classifier allowing it; `--with-release-permissions` writes the rules that clear it.
-- **Cloud sessions run ungated.** Claude Code on the web and Projects load no user-scope hooks or rules, so a session started there runs with none of this package's gates.
+- The gate stops mistakes by the root. It is not a sandbox. The edit budget does not look at Bash, so the root can still change a file through a shell command; the rules tell it not to.
+- Cloud sessions (Claude Code on the web, and Projects) load no user-scope hooks or rules. They run with none of these gates.
+- The auto-mode classifier can still deny an action. When that happens, the root stops and tells you in one sentence what was blocked and why.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The vendored skills below keep their upstream terms.
-
-| Skill | Upstream | What changed here |
-| --- | --- | --- |
-| `shadcn` | [shadcn-ui/ui](https://github.com/shadcn-ui/ui), MIT | the files under its `rules/` are modified |
-| `clean`, `cpr`, `pr-update`, `pr-ready`, `perf` | [OutThisLife/brooklyn-skills](https://github.com/OutThisLife/brooklyn-skills), MIT | dropped references to sibling skills this package doesn't ship; `perf` gained the routing line to `/optimize` |
-| `grilling`, `grill-me` | [mattpocock/skills](https://github.com/mattpocock/skills), MIT | a plain-markdown question format, and the handoff into the delegation contract |
-| `wizard` | [mattpocock/skills](https://github.com/mattpocock/skills), MIT | three places: one paragraph on what may be handed to a human at all, a step 1 that reads key names instead of live secrets, and a `template.sh` that single-quotes values into `.env` and unquotes them back out |
-| `systematic-debugging` | [obra/superpowers](https://github.com/obra/superpowers), MIT | four places: a Phase 1 that demands a failing-then-passing command before any Phase 2, grep-tagged debug instrumentation, a ranked 3-5 hypothesis Phase 3, and a Phase 4 that sends the same error back to the root after two failed fixes; plus two `superpowers:*` references swapped for the equivalent `coding-discipline.md` rules |
-| `almost-paid` | [nestyme/awesome-prompts](https://github.com/nestyme/awesome-prompts), shared publicly for reuse, no license file upstream | `cohort_value.py` moved from the repo-level `tools/` into the skill, its `_common` helpers inlined, its template path adjusted, and the dashboard placeholder match made whitespace-tolerant |
-| `optimize` | original to this repo | — |
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Most skills come from [famiglia-agent-skills](https://github.com/anilsoylu/famiglia-agent-skills), and its licenses are copied into `LICENSES/`. Third-party skills keep the upstream licenses recorded there.

@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 // PreToolUse(Bash): block `git commit`, `git tag` or `gh pr create/edit` whose message
-// text is Turkish.
-// rules/communication.md already requires English for everything that lands in a repo.
-// The rule alone did not hold, so this enforces it at the one moment the text is still
-// cheap to change — before the commit exists.
+// text is Turkish, for users whose repo language is English. Enforced at the one moment the
+// text is still cheap to change — before the commit exists.
 //
 // Extraction never interprets shell structure. Two regexes lift heredoc bodies and
 // quoted flag arguments straight out of the raw command, so `&&` chains, pipes and
@@ -15,14 +13,17 @@
 // a false positive blocks a commit no rewrite can unblock, which is how a hook earns
 // being disabled. A false negative only leaves the status quo.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { cfgDir } from './config-dir.mjs';
 
-// Self-gated like git-discipline.mjs: this package does not ship communication.md, so
-// without it the hook would block Turkish text in the name of a rule you never agreed to,
-// and point at a file that is not there.
-const RULE = path.join(cfgDir(), 'rules', 'communication.md');
-if (!fs.existsSync(RULE)) process.exit(0);
+// Active only for a user who chats in Turkish while their repos are English, as recorded in
+// ~/.config/kickoff/profile.json by the kickoff skill. Anyone else exits before reading the
+// payload, so the hook never enforces a language the user did not choose.
+const isLang = (value, ...names) => names.includes(String(value ?? '').trim().toLocaleLowerCase('en'));
+let profile = {};
+try { profile = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.config', 'kickoff', 'profile.json'), 'utf8')); } catch { process.exit(0); }
+if (!isLang(profile.repo_language, 'en', 'english')
+  || !isLang(profile.chat_language, 'tr', 'turkish', 'türkçe')) process.exit(0);
 
 let payload = {};
 try { payload = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { process.exit(0); }
@@ -87,7 +88,7 @@ process.stdout.write(JSON.stringify({
       `LANGUAGE GATE: this commit or PR text reads as Turkish (${marks.slice(0, 6).join(', ')}). `
       // No mention of the quoted-span exemption: naming it here reads as instructions for
       // getting the same Turkish text through by wrapping it in quotes.
-      + 'Everything that lands in a repository is English — commit subjects and bodies, PR titles and bodies. '
-      + `Rewrite the message in English and run the same command again. See ${RULE}.`,
+      + `Repo text must be in ${profile.repo_language}: commit subjects and bodies, PR titles and bodies. `
+      + `Rewrite the message in ${profile.repo_language} and run the same command again.`,
   },
 }));

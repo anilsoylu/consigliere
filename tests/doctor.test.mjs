@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { runChecks, summarize, compareTags, assessProbe, probeArgs } from '../doctor.mjs';
-import { VERSION, STATE_FILE, HOOK_FILES, AGENT_FILES, DEFAULT_RULES, WORKFLOW_RULE, HANDOFF_SKILLS, GRILLING_SKILLS, GRILLING_FILES, OPTIMIZE_SKILLS, HOOK_ENTRIES, MERGE_READINESS_SKILL, MERGE_READINESS_FILES, UPGRADE_SKILL, UPGRADE_FILES, YAGNI_SKILL, YAGNI_FILES, IMPLEMENT_SKILL, IMPLEMENT_FILES, REVIEW_SKILL, REVIEW_FILES, WIZARD_SKILL, WIZARD_FILES, ALMOST_PAID_SKILL, ALMOST_PAID_FILES, DEBUGGING_SKILL, DEBUGGING_FILES, SHADCN_SKILL, SHADCN_FILES, RELEASE_PERMISSIONS, RECOMMENDED_ENV, RECOMMENDED_SETTINGS, hookCommand } from '../manifest.mjs';
+import { VERSION, STATE_FILE, HOOK_FILES, AGENT_FILES, DEFAULT_RULES, HOOK_ENTRIES, FAMIGLIA_HOOKS, FAMIGLIA_HOOK_FILES, RELEASE_PERMISSIONS, RECOMMENDED_ENV, RECOMMENDED_SETTINGS, hookCommand } from '../manifest.mjs';
 
 const DOCTOR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'doctor.mjs');
 const temps = [];
@@ -28,20 +28,18 @@ function writeFile(file, content = '') {
 }
 
 // hooks and rules carry their filename as content so a byte mismatch is easy to stage
+// A stand-in interpreter: runChecks would otherwise look for a real one on the PATH it is given.
+const PYTHON = '/usr/bin/python3';
+// two skills, one with a nested file: the doctor walks whatever the repo holds
+const SKILLS = { alpha: ['SKILL.md', 'references/deep.md'], beta: ['SKILL.md'] };
+
 function makeRepoFixture() {
   const repo = temp('consigliere-repo-');
   for (const hook of HOOK_FILES) writeFile(path.join(repo, 'hooks', hook), hook);
+  for (const hook of FAMIGLIA_HOOK_FILES) writeFile(path.join(repo, 'hooks', 'famiglia', hook), hook);
   for (const agent of AGENT_FILES) writeFile(path.join(repo, 'agents', agent), agent);
   for (const rule of DEFAULT_RULES) writeFile(path.join(repo, 'rules', rule), rule);
-  for (const file of UPGRADE_FILES) writeFile(path.join(repo, 'skills', UPGRADE_SKILL, file), file);
-  for (const file of YAGNI_FILES) writeFile(path.join(repo, 'skills', YAGNI_SKILL, file), file);
-  for (const file of IMPLEMENT_FILES) writeFile(path.join(repo, 'skills', IMPLEMENT_SKILL, file), file);
-  for (const file of REVIEW_FILES) writeFile(path.join(repo, 'skills', REVIEW_SKILL, file), file);
-  for (const skill of GRILLING_SKILLS) for (const file of GRILLING_FILES) writeFile(path.join(repo, 'skills', skill, file), file);
-  for (const file of WIZARD_FILES) writeFile(path.join(repo, 'skills', WIZARD_SKILL, file), file);
-  for (const file of ALMOST_PAID_FILES) writeFile(path.join(repo, 'skills', ALMOST_PAID_SKILL, file), file);
-  for (const file of DEBUGGING_FILES) writeFile(path.join(repo, 'skills', DEBUGGING_SKILL, file), file);
-  for (const file of SHADCN_FILES) writeFile(path.join(repo, 'skills', SHADCN_SKILL, file), file);
+  for (const [skill, files] of Object.entries(SKILLS)) for (const file of files) writeFile(path.join(repo, 'skills', skill, file), file);
   writeFile(path.join(repo, 'install.mjs'));
   writeFile(path.join(repo, 'uninstall.mjs'));
   return repo;
@@ -57,6 +55,12 @@ function settingsFor(home) {
       || (hooks[event].push(matcher ? { matcher, hooks: [] } : { hooks: [] }), hooks[event].at(-1));
     block.hooks.push({ type: 'command', command: hookCommand(hooksDir, script) });
   }
+  // famiglia's own registration: a group per handler, interpreter first
+  for (const [event, matcher, script, args] of FAMIGLIA_HOOKS) {
+    hooks[event] ??= [];
+    const hook = { type: 'command', command: `${PYTHON} ${path.join(hooksDir, 'famiglia', script)}${args ? ` ${args}` : ''}`, timeout: 10 };
+    hooks[event].push(matcher ? { matcher, hooks: [hook] } : { hooks: [hook] });
+  }
   return JSON.stringify({
     hooks,
     env: { ...RECOMMENDED_ENV },
@@ -69,15 +73,8 @@ function installDefaultFiles(home) {
   for (const hook of HOOK_FILES) writeFile(path.join(claude, 'hooks', hook), hook);
   for (const agent of AGENT_FILES) writeFile(path.join(claude, 'agents', agent), agent);
   for (const rule of DEFAULT_RULES) writeFile(path.join(claude, 'rules', rule), rule);
-  for (const file of UPGRADE_FILES) writeFile(path.join(claude, 'skills', UPGRADE_SKILL, file), file);
-  for (const file of YAGNI_FILES) writeFile(path.join(claude, 'skills', YAGNI_SKILL, file), file);
-  for (const file of IMPLEMENT_FILES) writeFile(path.join(claude, 'skills', IMPLEMENT_SKILL, file), file);
-  for (const file of REVIEW_FILES) writeFile(path.join(claude, 'skills', REVIEW_SKILL, file), file);
-  for (const skill of GRILLING_SKILLS) for (const file of GRILLING_FILES) writeFile(path.join(claude, 'skills', skill, file), file);
-  for (const file of WIZARD_FILES) writeFile(path.join(claude, 'skills', WIZARD_SKILL, file), file);
-  for (const file of ALMOST_PAID_FILES) writeFile(path.join(claude, 'skills', ALMOST_PAID_SKILL, file), file);
-  for (const file of DEBUGGING_FILES) writeFile(path.join(claude, 'skills', DEBUGGING_SKILL, file), file);
-  for (const file of SHADCN_FILES) writeFile(path.join(claude, 'skills', SHADCN_SKILL, file), file);
+  for (const hook of FAMIGLIA_HOOK_FILES) writeFile(path.join(claude, 'hooks', 'famiglia', hook), hook);
+  for (const [skill, files] of Object.entries(SKILLS)) for (const file of files) writeFile(path.join(claude, 'skills', skill, file), file);
   writeFile(path.join(claude, 'settings.json'), settingsFor(home));
   // The repo fixture is not a git clone, so `git ls-remote` fails and the check reports
   // the installed version without a comparison — which is the offline path, exercised free.
@@ -110,14 +107,6 @@ function stubClaudeAuth(version, configDirectory) {
 
 const NO_SHELL_STUB = process.platform === 'win32' && 'the stub on PATH is a shell script';
 
-// what --with-workflow adds on both sides at once: the rule plus every skill it names
-function installWorkflowFiles(home, repo) {
-  for (const root of [repo, path.join(home, '.claude')]) {
-    writeFile(path.join(root, 'rules', WORKFLOW_RULE), WORKFLOW_RULE);
-    for (const skill of ['ralph-protocol', ...HANDOFF_SKILLS, ...OPTIMIZE_SKILLS]) writeFile(path.join(root, 'skills', skill, 'SKILL.md'), skill);
-  }
-}
-
 // The doctor fixture is never a git clone, so runChecks only ever exercises the offline
 // path. The comparison itself is tested directly, and the bare form is what install.mjs
 // records against tags that carry the `v`.
@@ -134,7 +123,7 @@ function check(checks, name) {
 }
 
 function run(home, repo, env = {}) {
-  return runChecks({ home, repo, env });
+  return runChecks({ home, repo, env, python: PYTHON });
 }
 
 test('passes for a complete default install', () => {
@@ -156,7 +145,7 @@ test('reads the config dir the environment names when no home is given', () => {
   const previous = process.env.CLAUDE_CONFIG_DIR;
   process.env.CLAUDE_CONFIG_DIR = path.join(home, '.claude');
   try {
-    const checks = runChecks({ repo: makeRepoFixture() });
+    const checks = runChecks({ python: PYTHON, repo: makeRepoFixture() });
     assert.equal(check(checks, 'installed hooks').level, 'pass');
     assert.equal(check(checks, 'agents').level, 'pass');
   } finally {
@@ -169,7 +158,7 @@ test('warns when an earlier install is still sitting in ~/.claude', () => {
   const home = temp('consigliere-doctor-');
   installDefaultFiles(home);
 
-  const stale = check(runChecks({ home, repo: makeRepoFixture(), env: {}, claudeDir: temp('consigliere-moved-') }), 'stale install');
+  const stale = check(runChecks({ python: PYTHON, home, repo: makeRepoFixture(), env: {}, claudeDir: temp('consigliere-moved-') }), 'stale install');
 
   assert.equal(stale.level, 'warn');
   assert.match(stale.detail, /an earlier install is still sitting/);
@@ -186,7 +175,7 @@ test('takes the live config dir from the CLI instead of guessing at ~/.claude', 
   writeFile(path.join(live, STATE_FILE), '{}');
 
   const env = stubClaudeAuth(PROBE.claudeVersion, live);
-  const stale = check(runChecks({ home, repo: makeRepoFixture(), env }), 'stale install');
+  const stale = check(runChecks({ python: PYTHON, home, repo: makeRepoFixture(), env }), 'stale install');
 
   assert.equal(stale.level, 'warn', 'the guess at ~/.claude is the dir being checked, so only the CLI can find this');
   assert.ok(stale.detail.includes(live));
@@ -197,7 +186,7 @@ test('takes the live config dir from the CLI instead of guessing at ~/.claude', 
 });
 
 // 2.1.267 is where `effort:` in an agent file started being honored on models with a pinned
-// default effort — every model the six agents name.
+// default effort — every model the seven agents name.
 test('warns when the installed Claude Code predates the effort floor', { skip: NO_SHELL_STUB }, () => {
   const home = temp('consigliere-doctor-');
   installDefaultFiles(home);
@@ -253,32 +242,6 @@ test('says nothing about pinned files when nothing is pinned', () => {
   installDefaultFiles(home);
 
   assert.equal(check(run(home, makeRepoFixture()), 'pinned files'), undefined);
-});
-
-test('passes when the workflow rule ships with every skill it names', () => {
-  const home = temp('consigliere-doctor-');
-  const repo = makeRepoFixture();
-  installDefaultFiles(home);
-  installWorkflowFiles(home, repo);
-
-  const assets = check(run(home, repo), 'workflow assets');
-
-  assert.equal(assets.level, 'pass');
-});
-
-// The rule names the handoff skills, so a partial install leaves it pointing at
-// something that is not there — the failure the whole check exists to catch.
-test('warns when the workflow rule is installed without a skill it names', () => {
-  const home = temp('consigliere-doctor-');
-  const repo = makeRepoFixture();
-  installDefaultFiles(home);
-  installWorkflowFiles(home, repo);
-  fs.rmSync(path.join(home, '.claude', 'skills', HANDOFF_SKILLS[0]), { recursive: true });
-
-  const assets = check(run(home, repo), 'workflow assets');
-
-  assert.equal(assets.level, 'warn');
-  assert.match(assets.detail, new RegExp(`${HANDOFF_SKILLS[0]}/SKILL\\.md`));
 });
 
 test('warns when an installed hook no longer matches the repo copy', () => {
@@ -343,7 +306,7 @@ test('reports missing and wrongly registered entries together', () => {
   const entries = check(run(home, makeRepoFixture()), 'settings hooks');
 
   assert.equal(entries.level, 'warn');
-  assert.match(entries.detail, /missing: UserPromptSubmit:git-discipline\.mjs/);
+  assert.match(entries.detail, /missing: UserPromptSubmit:flow-gate\.mjs/);
   assert.match(entries.detail, /exactly once.*PreToolUse\/Edit\|Write\|MultiEdit:orchestrator-gate\.mjs/);
 });
 
@@ -480,190 +443,104 @@ test('says nothing about release permissions when the flag was never passed', ()
   assert.equal(check(run(home, makeRepoFixture()), 'release permissions'), undefined);
 });
 
-// the skill is optional, so the check only exists once the directory is there
-function installMergeReadiness(home, repo) {
-  for (const file of MERGE_READINESS_FILES) {
-    writeFile(path.join(repo, 'skills', MERGE_READINESS_SKILL, file), file);
-    writeFile(path.join(home, '.claude', 'skills', MERGE_READINESS_SKILL, file), file);
-  }
-}
-
-test('stays silent about merge-readiness when it was never installed', () => {
+test('warns when a whole skill was never installed, and when only one file of it is missing', () => {
   const home = temp('consigliere-doctor-');
   installDefaultFiles(home);
+  fs.rmSync(path.join(home, '.claude', 'skills', 'beta'), { recursive: true });
+  fs.rmSync(path.join(home, '.claude', 'skills', 'alpha', 'references'), { recursive: true });
 
-  assert.equal(check(run(home, makeRepoFixture()), 'merge-readiness skill'), undefined);
-});
+  const skills = check(run(home, makeRepoFixture()), 'skills');
 
-test('passes when the merge-readiness skill and its script both match the repo', () => {
-  const home = temp('consigliere-doctor-');
-  const repo = makeRepoFixture();
-  installDefaultFiles(home);
-  installMergeReadiness(home, repo);
-
-  const skill = check(run(home, repo), 'merge-readiness skill');
-
-  assert.equal(skill.level, 'pass');
-});
-
-test('warns when the skill is installed without the workflow script it invokes', () => {
-  const home = temp('consigliere-doctor-');
-  const repo = makeRepoFixture();
-  installDefaultFiles(home);
-  installMergeReadiness(home, repo);
-  fs.rmSync(path.join(home, '.claude', 'skills', MERGE_READINESS_SKILL, 'merge-readiness.js'));
-
-  const skill = check(run(home, repo), 'merge-readiness skill');
-
-  assert.equal(skill.level, 'warn');
-  assert.match(skill.detail, /missing: merge-readiness\.js/);
-});
-
-test('warns about a locally customized merge-readiness file instead of certifying it', () => {
-  const home = temp('consigliere-doctor-');
-  const repo = makeRepoFixture();
-  installDefaultFiles(home);
-  installMergeReadiness(home, repo);
-  writeFile(path.join(home, '.claude', 'skills', MERGE_READINESS_SKILL, 'SKILL.md'), 'my own version');
-
-  const skill = check(run(home, repo), 'merge-readiness skill');
-
-  assert.equal(skill.level, 'warn');
-  assert.match(skill.detail, /customized locally.*SKILL\.md/);
-});
-
-// yagni ships by default, so unlike merge-readiness its absence is a finding, not silence
-test('warns when the yagni skill was never installed', () => {
-  const home = temp('consigliere-doctor-');
-  installDefaultFiles(home);
-  fs.rmSync(path.join(home, '.claude', 'skills', YAGNI_SKILL), { recursive: true });
-
-  const skill = check(run(home, makeRepoFixture()), 'yagni skill');
-
-  assert.equal(skill.level, 'warn');
-  assert.match(skill.detail, /not installed \(SKILL\.md\)/);
+  assert.equal(skills.level, 'warn');
+  assert.match(skills.detail, /not installed: .*beta/);
+  assert.match(skills.detail, /alpha\/references\/deep\.md/);
   // doctor cannot tell a deliberate removal from a broken install, so it must not insist
-  assert.match(skill.detail, /ignore this if you removed it on purpose/);
+  assert.match(skills.detail, /ignore this if you removed them on purpose/);
 });
 
-test('warns about a locally customized yagni skill instead of certifying it', () => {
+test('warns about a locally customized skill file instead of certifying it', () => {
   const home = temp('consigliere-doctor-');
   installDefaultFiles(home);
-  writeFile(path.join(home, '.claude', 'skills', YAGNI_SKILL, 'SKILL.md'), 'my own version');
+  writeFile(path.join(home, '.claude', 'skills', 'alpha', 'references', 'deep.md'), 'my own version');
 
-  const skill = check(run(home, makeRepoFixture()), 'yagni skill');
+  const skills = check(run(home, makeRepoFixture()), 'skills');
 
-  assert.equal(skill.level, 'warn');
-  assert.match(skill.detail, /customized locally.*SKILL\.md/);
+  assert.equal(skills.level, 'warn');
+  assert.match(skills.detail, /customized locally.*alpha\/references\/deep\.md/);
 });
 
-// ships by default like yagni, and the script is the half that actually runs
-test('warns when the implement workflow was never installed', () => {
+test('counts the skills a clean install holds', () => {
   const home = temp('consigliere-doctor-');
   installDefaultFiles(home);
-  fs.rmSync(path.join(home, '.claude', 'skills', IMPLEMENT_SKILL), { recursive: true });
 
-  const skill = check(run(home, makeRepoFixture()), 'implement-review-verify skill');
-
-  assert.equal(skill.level, 'warn');
-  assert.match(skill.detail, /not installed \(SKILL\.md, implement-review-verify\.js\)/);
-  assert.match(skill.detail, /ignore this if you removed it on purpose/);
+  assert.match(check(run(home, makeRepoFixture()), 'skills').detail, /all 2 skills are installed/);
 });
 
-test('warns about a locally customized implement workflow script instead of certifying it', () => {
+test('warns when a famiglia hook file is missing, edited, or not registered exactly once', () => {
   const home = temp('consigliere-doctor-');
   installDefaultFiles(home);
-  writeFile(path.join(home, '.claude', 'skills', IMPLEMENT_SKILL, 'implement-review-verify.js'), 'my own version');
+  const claude = path.join(home, '.claude');
+  assert.equal(check(run(home, makeRepoFixture()), 'famiglia hooks').level, 'pass');
 
-  const skill = check(run(home, makeRepoFixture()), 'implement-review-verify skill');
+  fs.rmSync(path.join(claude, 'hooks', 'famiglia', 'guard.py'));
+  assert.match(check(run(home, makeRepoFixture()), 'famiglia hooks').detail, /missing: guard\.py/);
+  writeFile(path.join(claude, 'hooks', 'famiglia', 'guard.py'), 'edited');
+  assert.match(check(run(home, makeRepoFixture()), 'famiglia hooks').detail, /differ from this repo: guard\.py/);
+  writeFile(path.join(claude, 'hooks', 'famiglia', 'guard.py'), 'guard.py');
 
-  assert.equal(skill.level, 'warn');
-  assert.match(skill.detail, /customized locally.*implement-review-verify\.js/);
+  const settings = JSON.parse(fs.readFileSync(path.join(claude, 'settings.json'), 'utf8'));
+  delete settings.hooks.Stop;
+  settings.hooks.PreToolUse.push({ matcher: 'Bash', hooks: [{ type: 'command', command: 'python3 ~/.claude/hooks/famiglia/guard.py' }] });
+  writeFile(path.join(claude, 'settings.json'), JSON.stringify(settings));
+  const entries = check(run(home, makeRepoFixture()), 'famiglia hooks');
+  assert.equal(entries.level, 'warn');
+  assert.match(entries.detail, /Stop:stop-check\.py/);
+  assert.match(entries.detail, /PreToolUse:guard\.py \(2 entries\)/);
 });
 
-// rules/workflow.md points the root at this skill by name, so a missing one leaves the
-// rule naming nothing and the review step quietly unenforced.
-test('warns when the review skill was never installed', () => {
+// A missing interpreter fails a hook without blocking anything, so the guard would be off
+// with nothing to say so: the one finding that is a failure rather than a warning.
+test('fails when no Python interpreter is found', () => {
   const home = temp('consigliere-doctor-');
   installDefaultFiles(home);
-  fs.rmSync(path.join(home, '.claude', 'skills', REVIEW_SKILL), { recursive: true });
 
-  const skill = check(run(home, makeRepoFixture()), 'review skill');
+  const python = check(runChecks({ home, repo: makeRepoFixture(), env: {}, python: null }), 'python');
 
-  assert.equal(skill.level, 'warn');
-  assert.match(skill.detail, /not installed \(SKILL\.md, review-lint\.mjs\)/);
-  assert.match(skill.detail, /ignore this if you removed it on purpose/);
+  assert.equal(python.level, 'fail');
+  assert.match(python.detail, /no Python 3\.8 or newer/);
+  assert.equal(check(run(home, makeRepoFixture()), 'python').level, 'pass');
 });
 
-test('warns about a locally customized review lint instead of certifying it', () => {
+// includeCoAuthoredBy is what older installs wrote and Claude Code deprecated for attribution.
+test('warns about the deprecated includeCoAuthoredBy only while attribution is unset', () => {
   const home = temp('consigliere-doctor-');
   installDefaultFiles(home);
-  writeFile(path.join(home, '.claude', 'skills', REVIEW_SKILL, 'review-lint.mjs'), 'my own version');
+  const settingsPath = path.join(home, '.claude', 'settings.json');
+  const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+  assert.equal(check(run(home, makeRepoFixture()), 'attribution'), undefined);
 
-  const skill = check(run(home, makeRepoFixture()), 'review skill');
+  writeFile(settingsPath, JSON.stringify({ ...settings, includeCoAuthoredBy: false, attribution: undefined }));
+  assert.equal(check(run(home, makeRepoFixture()), 'attribution').level, 'warn');
 
-  assert.equal(skill.level, 'warn');
-  assert.match(skill.detail, /customized locally.*review-lint\.mjs/);
+  writeFile(settingsPath, JSON.stringify({ ...settings, includeCoAuthoredBy: false }));
+  assert.equal(check(run(home, makeRepoFixture()), 'attribution'), undefined, 'attribution set: nothing to say');
 });
 
-// the library, not SKILL.md, is what every generated wizard runs on
-test('warns about a locally customized wizard template instead of certifying it', () => {
+// skillOverrides is checked per skill, the way the installer fills it
+test('reports a skillOverrides entry that is missing, not the whole object', () => {
   const home = temp('consigliere-doctor-');
   installDefaultFiles(home);
-  writeFile(path.join(home, '.claude', 'skills', WIZARD_SKILL, 'template.sh'), 'my own version');
+  const settingsPath = path.join(home, '.claude', 'settings.json');
+  const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+  delete settings.skillOverrides.cro;
+  settings.skillOverrides.copywriting = 'off';
+  writeFile(settingsPath, JSON.stringify(settings));
 
-  const skill = check(run(home, makeRepoFixture()), 'wizard skill');
+  const recommended = check(run(home, makeRepoFixture()), 'recommended settings');
 
-  assert.equal(skill.level, 'warn');
-  assert.match(skill.detail, /customized locally.*template\.sh/);
-});
-
-// the pricing tool, not SKILL.md, is what every projection on the dashboard comes from
-test('warns about a locally customized almost-paid pricing tool instead of certifying it', () => {
-  const home = temp('consigliere-doctor-');
-  installDefaultFiles(home);
-  writeFile(path.join(home, '.claude', 'skills', ALMOST_PAID_SKILL, 'tools', 'cohort_value.py'), 'my own version');
-
-  const skill = check(run(home, makeRepoFixture()), 'almost-paid skill');
-
-  assert.equal(skill.level, 'warn');
-  assert.match(skill.detail, /customized locally.*cohort_value\.py/);
-});
-
-// the pair is one feature, so losing either half is the same finding
-test('warns when half of the grilling pair is missing', () => {
-  const home = temp('consigliere-doctor-');
-  installDefaultFiles(home);
-  fs.rmSync(path.join(home, '.claude', 'skills', GRILLING_SKILLS[1]), { recursive: true });
-
-  const skill = check(run(home, makeRepoFixture()), 'grilling skills');
-
-  assert.equal(skill.level, 'warn');
-  assert.match(skill.detail, new RegExp(`${GRILLING_SKILLS[1]}/SKILL\\.md`));
-  assert.match(skill.detail, /ignore this if you removed it on purpose/);
-});
-
-test('warns when the shadcn skill was never installed', () => {
-  const home = temp('consigliere-doctor-');
-  installDefaultFiles(home);
-  fs.rmSync(path.join(home, '.claude', 'skills', SHADCN_SKILL), { recursive: true });
-
-  const skill = check(run(home, makeRepoFixture()), 'shadcn skill');
-
-  assert.equal(skill.level, 'warn');
-  assert.match(skill.detail, /not installed/);
-  assert.match(skill.detail, /ignore this if you removed it on purpose/);
-});
-
-test('warns about a locally customized shadcn rule instead of certifying it', () => {
-  const home = temp('consigliere-doctor-');
-  installDefaultFiles(home);
-  writeFile(path.join(home, '.claude', 'skills', SHADCN_SKILL, 'rules', 'forms.md'), 'my own version');
-
-  const skill = check(run(home, makeRepoFixture()), 'shadcn skill');
-
-  assert.equal(skill.level, 'warn');
-  assert.match(skill.detail, /customized locally.*rules\/forms\.md/);
+  assert.equal(recommended.level, 'warn');
+  assert.match(recommended.detail, /skillOverrides\.cro/);
+  assert.doesNotMatch(recommended.detail, /copywriting/);
 });
 
 test('warns for a recommended key with no value, and only for that key', () => {
@@ -714,12 +591,16 @@ test('warns when the root is not on the recommended model', () => {
   assert.equal(model.level, 'warn');
   assert.match(model.detail, new RegExp(`model is "claude-sonnet-5".*${RECOMMENDED_SETTINGS.model}`));
 
+  settings.model = 'claude-opus-5-5';
+  writeFile(settingsPath, JSON.stringify(settings));
+  assert.equal(check(run(home, makeRepoFixture()), 'root model').level, 'pass', 'a pinned Opus id is the same choice as the alias');
+
   delete settings.model;
   writeFile(settingsPath, JSON.stringify(settings));
   assert.match(check(run(home, makeRepoFixture()), 'root model').detail, /model is unset/);
 });
 
-// One env var that outranks the effort: line in all six agent files at once.
+// One env var that outranks the effort: line in all seven agent files at once.
 test('warns when a global effort level overrides the agent files', () => {
   const home = temp('consigliere-doctor-');
   installDefaultFiles(home);
@@ -730,17 +611,17 @@ test('warns when a global effort level overrides the agent files', () => {
   assert.match(model.detail, /CLAUDE_CODE_EFFORT_LEVEL/);
 });
 
-// Each agent file carries its own model:, so either of these silently flattens all six
-// to one model — a value of your own does not make that acceptable.
-test('warns when either subagent model key overrides the agent files', () => {
+// FORCE flattens every agent file to one model; the CLAUDE_CODE_SUBAGENT_MODEL default is the
+// installer's own recommendation, which an agent's model: line outranks.
+test('warns about the force flag, but not the subagent model default the installer sets', () => {
   const home = temp('consigliere-doctor-');
   installDefaultFiles(home);
 
-  for (const key of ['CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE']) {
-    const model = check(run(home, makeRepoFixture(), { [key]: '1' }), 'root model');
-    assert.equal(model.level, 'warn', key);
-    assert.match(model.detail, new RegExp(key));
-  }
+  const model = check(run(home, makeRepoFixture(), { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }), 'root model');
+  assert.equal(model.level, 'warn');
+  assert.match(model.detail, /CLAUDE_CODE_SUBAGENT_MODEL_FORCE/);
+
+  assert.equal(check(run(home, makeRepoFixture(), { CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet' }), 'root model').level, 'pass');
 
   const settingsPath = path.join(home, '.claude', 'settings.json');
   const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
@@ -782,46 +663,6 @@ test('lets settings.env override the shell for the force flag', () => {
   assert.equal(model.level, 'pass');
 });
 
-test('warns when the built-in advisor tool runs alongside this topology', () => {
-  const home = temp('consigliere-doctor-');
-  installDefaultFiles(home);
-  const settingsPath = path.join(home, '.claude', 'settings.json');
-  const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-  settings.advisorModel = 'opus';
-  // the recommended env disables the tool, so only removing it reaches the warning
-  delete settings.env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL;
-  writeFile(settingsPath, JSON.stringify(settings));
-
-  const model = check(run(home, makeRepoFixture()), 'root model');
-
-  assert.equal(model.level, 'warn');
-  assert.match(model.detail, /advisorModel is "opus"/);
-  assert.match(model.detail, /\/advisor off/);
-});
-
-test('stays quiet about advisorModel when the tool is disabled', () => {
-  const home = temp('consigliere-doctor-');
-  installDefaultFiles(home);
-  const settingsPath = path.join(home, '.claude', 'settings.json');
-  const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-  settings.advisorModel = 'opus';
-  writeFile(settingsPath, JSON.stringify(settings));
-
-  assert.equal(check(run(home, makeRepoFixture()), 'root model').level, 'pass');
-});
-
-test('reads the disable key as a flag, so "0" still warns', () => {
-  const home = temp('consigliere-doctor-');
-  installDefaultFiles(home);
-  const settingsPath = path.join(home, '.claude', 'settings.json');
-  const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-  settings.advisorModel = 'opus';
-  settings.env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL = '0';
-  writeFile(settingsPath, JSON.stringify(settings));
-
-  assert.equal(check(run(home, makeRepoFixture()), 'root model').level, 'warn');
-});
-
 test('the probe verdict names the way the gate would break', () => {
   assert.equal(assessProbe([ROOT_CALL, SUB_CALL]).ok, true);
 
@@ -853,7 +694,7 @@ test('a passing probe is recorded, and a later run reads the record back', () =>
     writeFile(statePath, JSON.stringify({ version: VERSION, repo: path.join(home, 'repo'), latest: 'v9.9.9' }));
     return { records: [ROOT_CALL, SUB_CALL], claudeVersion: '2.1.263 (Claude Code)' };
   };
-  assert.equal(check(runChecks({ home, repo: makeRepoFixture(), probe }), 'gate payload probe').level, 'pass');
+  assert.equal(check(runChecks({ python: PYTHON, home, repo: makeRepoFixture(), probe }), 'gate payload probe').level, 'pass');
 
   const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
   assert.equal(state.probe.claudeVersion, '2.1.263 (Claude Code)');
@@ -873,7 +714,7 @@ test('a probe the gate would not survive fails the run', () => {
   installDefaultFiles(home);
   const probe = () => ({ records: [{ ...ROOT_CALL, agent_id: 'root-1' }, SUB_CALL], claudeVersion: '2.1.263 (Claude Code)' });
 
-  const checks = runChecks({ home, repo: makeRepoFixture(), probe });
+  const checks = runChecks({ python: PYTHON, home, repo: makeRepoFixture(), probe });
   assert.equal(check(checks, 'gate payload probe').level, 'fail');
   assert.ok(summarize(checks).fail > 0);
 
@@ -884,7 +725,7 @@ test('a probe the gate would not survive fails the run', () => {
   assert.equal(check(run(home, makeRepoFixture()), 'gate payload probe').level, 'warn');
 
   const failing = () => { throw new Error('claude -p did not complete: spawnSync claude ENOENT'); };
-  assert.match(check(runChecks({ home, repo: makeRepoFixture(), probe: failing }), 'gate payload probe').detail, /did not complete/);
+  assert.match(check(runChecks({ python: PYTHON, home, repo: makeRepoFixture(), probe: failing }), 'gate payload probe').detail, /did not complete/);
 });
 
 // Writing the result would mean writing over a file whose contents could not be read.
@@ -895,7 +736,7 @@ test('a state file that will not parse keeps the probe result unrecorded', () =>
   writeFile(statePath, '{ not json');
   const probe = () => ({ records: [ROOT_CALL, SUB_CALL], claudeVersion: '2.1.263 (Claude Code)' });
 
-  const result = check(runChecks({ home, repo: makeRepoFixture(), probe }), 'gate payload probe');
+  const result = check(runChecks({ python: PYTHON, home, repo: makeRepoFixture(), probe }), 'gate payload probe');
   assert.equal(result.level, 'pass');
   assert.match(result.detail, /state file unreadable, result not recorded/);
   assert.equal(fs.readFileSync(statePath, 'utf8'), '{ not json');
@@ -923,7 +764,7 @@ test('a state file removed during the probe is not recreated', () => {
     return { records: [ROOT_CALL, SUB_CALL], claudeVersion: '2.1.263 (Claude Code)' };
   };
 
-  const result = check(runChecks({ home, repo: makeRepoFixture(), probe }), 'gate payload probe');
+  const result = check(runChecks({ python: PYTHON, home, repo: makeRepoFixture(), probe }), 'gate payload probe');
   assert.equal(result.level, 'pass');
   assert.match(result.detail, /state file missing, run node install\.mjs first; result not recorded/);
   assert.equal(fs.existsSync(statePath), false);

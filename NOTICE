@@ -4,5 +4,5 @@ Copyright 2026 anilsoylu
 This product includes software developed by anilsoylu, licensed under the
 Apache License, Version 2.0.
 
-The vendored skills listed in the attribution table in README.md remain under
-their upstream terms as recorded in that table, with their upstream copyright notices intact.
+The skills synced from famiglia-agent-skills remain under their upstream terms, with the
+license files recorded in LICENSES/ and their upstream copyright notices intact.

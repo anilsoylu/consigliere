@@ -4,6 +4,60 @@ Releases are plain `git tag v<major>.<minor>.<patch>`; `manifest.mjs` carries th
 number and `update-check.mjs` compares the two. Entries before this file existed were
 reconstructed from the tag history.
 
+## 3.0.0 — 2026-12-08
+
+Upgrade with `node install.mjs` or `/consig-upgrade`. Files that 2.x installed and 3.0 no longer ships are removed.
+Edited ones are backed up first.
+
+### Breaking
+- Skills are now famiglia-agent-skills, synced at commit `7c1320e`, plus `consig-upgrade`. Removed: `grill-me`,
+  `implement-review-verify`, `merge-readiness`, `ralph-protocol`, `shadcn`, `systematic-debugging`, `wizard` and
+  `yagni`. `clean`, `cpr`, `pr-update`, `pr-ready`, `optimize`, `perf`, `review`, `grilling` and `almost-paid` are
+  famiglia's versions.
+- Python 3.8 or newer is required (`python3`, `python`, or `py -3` on Windows). The installer stops with nothing
+  written when it finds none.
+- The Bash allow-list in `orchestrator-gate.mjs` is gone. The gate checks only the root's edit budget.
+- The review order is commit-gate, commit, `/cpr`, `/review`, merge.
+- `--with-workflow` and `--with-merge-readiness` are removed. `--with-release-permissions` stays.
+- `rules/workflow.md` is removed.
+
+### Added
+- `flow-gate.mjs`: checkpoints before a commit with code, `gh pr create` and `gh pr merge`; a kickoff check before the
+  root's first code edit; at session start, the next unchecked task of the newest plan. It also stops a named
+  subagent from pushing, opening or merging a pull request, so those steps run where the user's request is visible.
+- famiglia's `guard.py` and `stop-check.py` (with `--enforce`), under `hooks/famiglia/`, registered the way `/kickoff`
+  registers them.
+- `writer` agent (haiku) for prose that leaves the session.
+- Four overlays in `overlays/`, plus `scripts/sync-famiglia.mjs` and `famiglia.lock.json`. `--check` reports drift,
+  stale and orphaned overlays, and exits 1.
+- First run asks for chat language and repo language and saves them to `~/.config/kickoff/profile.json`. Flags:
+  `--chat-language`, `--repo-language`.
+- `skillOverrides` set to `name-only` for 16 non-code skills. `attribution` replaces `includeCoAuthoredBy`.
+- `doctor.mjs` fails when Python is missing, checks that famiglia's hooks are registered once, and warns on
+  `includeCoAuthoredBy` without `attribution` and on `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`.
+
+### Changed
+- The root model is `opus`. It was `claude-opus-5-5`.
+- Agent models and efforts: `worker` is sonnet at medium (was opus at xhigh), `tester` is sonnet at high (was opus at
+  medium), `researcher` is sonnet at medium (was opus at medium), `reviewer` is opus at high (was opus at xhigh).
+  `explorer` and `reader` are unchanged.
+- `CLAUDE_CODE_SUBAGENT_MODEL` is set to `sonnet` as a default. An agent's own `model:` still wins.
+- `orchestrator-gate.mjs` limits the root to 40 changed lines per edit and 2 code or config files per commit.
+  Markdown, `plans/`, temp dirs and the config dir do not count. Subagents are not limited.
+- `commit-language.mjs` reads `~/.config/kickoff/profile.json` instead of `rules/communication.md`.
+- `rules/orchestrator.md` routes plain requests to a flow, so the user does not name a skill. Denies name one next
+  step, and the rules say to stop and tell the user in one sentence when something stays blocked.
+- The state file records every installed file with its hash. A file is backed up before removal only when it differs
+  from what was installed.
+- The installer no longer sets `CLAUDE_CODE_DISABLE_1M_CONTEXT`, `CLAUDE_CODE_NO_FLICKER`,
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `CLAUDE_CODE_DISABLE_ADVISOR_TOOL` or `maxEffortLevel`. Values already
+  set stay.
+
+### Removed
+- Hooks: `read-gate.mjs` (Claude Code 2.1.145 and later truncate large reads natively), `git-discipline.mjs`
+  (replaced by `guard.py` and `flow-gate.mjs`), the `review-tier.mjs` copy (famiglia's `skills/review` ships the same
+  file), and `plan-capture.mjs` (dev-flow keeps the plan in `plans/`).
+
 ## 2.16.0 — 2026-09-22
 
 ### Changed

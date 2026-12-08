@@ -1,13 +1,18 @@
 #!/usr/bin/env node
 // Consigliere installer — OS-agnostic (macOS / Linux / Windows).
-// Copies the six subagents, the hooks and the rules into $CLAUDE_CONFIG_DIR (default
-// ~/.claude), and idempotently merges the hook entries into settings.json (never
-// clobbers your existing hooks).
-// Safe to re-run: a second run changes nothing. Backs up any file it edits.
+// Copies famiglia's skills, the seven subagents, the hooks (Node ones, and famiglia's Python
+// guard and stop hooks) and the rules into $CLAUDE_CONFIG_DIR (default ~/.claude), and
+// idempotently merges the hook entries into settings.json (never clobbers your existing hooks).
+// Safe to re-run: a second run changes nothing. Backs up any file it edits, and removes the
+// files an earlier version installed that this one no longer ships.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { VERSION, STATE_FILE, HOOK_FILES, OBSOLETE_HOOK_FILES, OBSOLETE_AGENT_FILES, OBSOLETE_RULE_FILES, AGENT_FILES, DEFAULT_RULES, WORKFLOW_RULE, HOOK_ENTRIES, HANDOFF_SKILLS, HANDOFF_FILES, GRILLING_SKILLS, GRILLING_FILES, OPTIMIZE_SKILLS, OPTIMIZE_FILES, MERGE_READINESS_SKILL, MERGE_READINESS_FILES, UPGRADE_SKILL, UPGRADE_FILES, YAGNI_SKILL, YAGNI_FILES, IMPLEMENT_SKILL, IMPLEMENT_FILES, REVIEW_SKILL, REVIEW_FILES, WIZARD_SKILL, WIZARD_FILES, ALMOST_PAID_SKILL, ALMOST_PAID_FILES, DEBUGGING_SKILL, DEBUGGING_FILES, SHADCN_SKILL, SHADCN_FILES, RELEASE_PERMISSIONS, RECOMMENDED_ENV, RECOMMENDED_SETTINGS, claudeDir, hookCommand, hasRalphLoop } from './manifest.mjs';
+import { VERSION, STATE_FILE, HOOK_FILES, OBSOLETE_HOOK_FILES, OBSOLETE_AGENT_FILES, OBSOLETE_RULE_FILES, AGENT_FILES, DEFAULT_RULES, HOOK_ENTRIES, FAMIGLIA_HOOKS, FAMIGLIA_HOOK_FILES, RELEASE_PERMISSIONS, RECOMMENDED_ENV, RECOMMENDED_SETTINGS, claudeDir, hookCommand, famigliaCommand, famigliaMarker, findPython, skillFiles } from './manifest.mjs';
+import { LEGACY_2X_FILES } from './legacy-2x-files.mjs';
 
 const REPO = path.dirname(fileURLToPath(import.meta.url));
 const CLAUDE = claudeDir();
@@ -34,16 +39,74 @@ const pinned = new Set((Array.isArray(state.pins) ? state.pins : []).map((p) => 
 // Opting into an optional asset is a decision, not a per-run argument: a plain
 // `node install.mjs` on upgrade would otherwise skip what it installed last time and leave
 // it to drift out of date. Union, so the flags only ever add — uninstall.mjs takes away.
-const OPTIONAL_FLAGS = ['--with-workflow', '--with-merge-readiness', '--with-release-permissions'];
+// A flag an older version remembered and this one no longer has (--with-workflow,
+// --with-merge-readiness) is dropped here without a word: there is nothing left for it to do.
+const OPTIONAL_FLAGS = ['--with-release-permissions'];
+const VALUE_FLAGS = ['--chat-language', '--repo-language'];
 const argv = process.argv.slice(2);
 const flags = OPTIONAL_FLAGS.filter((f) => (state.flags || []).includes(f) || argv.includes(f));
-const withWorkflow = flags.includes('--with-workflow');
-const withMergeReadiness = flags.includes('--with-merge-readiness');
 const withReleasePermissions = flags.includes('--with-release-permissions');
+// `--flag value` and `--flag=value`
+const argValue = (flag) => {
+  const i = argv.findIndex((a) => a === flag || a.startsWith(`${flag}=`));
+  if (i === -1) return null;
+  return argv[i].includes('=') ? argv[i].slice(flag.length + 1) : (argv[i + 1] ?? null);
+};
 // A typo used to cost one run; now it also leaves you believing the opt-in was remembered.
-for (const a of argv.filter((a) => a.startsWith('--') && !OPTIONAL_FLAGS.includes(a))) {
-  warn(`unknown option ${a} — did you mean one of ${OPTIONAL_FLAGS.join(', ')}?`);
+for (const a of argv.filter((a) => a.startsWith('--') && !OPTIONAL_FLAGS.includes(a) && !VALUE_FLAGS.includes(a.split('=')[0]))) {
+  warn(`unknown option ${a} — did you mean one of ${[...OPTIONAL_FLAGS, ...VALUE_FLAGS].join(', ')}?`);
 }
+
+// --- 1. Prerequisites, checked before anything is written ---
+// famiglia's guard and stop hooks are Python. A hook whose interpreter is missing fails
+// non-blocking, so the guard would vanish silently while everything looked installed: refuse
+// to install at all rather than ship a safety net with a hole in it.
+const python = findPython();
+if (!python) {
+  console.error(`[consigliere] Python 3.8 or newer was not found, so nothing was installed.
+
+Python runs the safety hooks (they stop dangerous git and shell commands before they run)
+and a few of the skills. Install it, then run node install.mjs again:
+  macOS    xcode-select --install     (or download it from https://www.python.org/downloads/)
+  Windows  winget install Python.Python.3.12     (or https://www.python.org/downloads/)
+  Linux    your package manager, for example  sudo apt install python3  or  sudo dnf install python3`);
+  process.exit(1);
+}
+
+// famiglia's /kickoff reads this profile, so it is written in the shape its profile.py writes
+// (same path, keys and JSON layout) and a complete one is never asked about again.
+const LANGUAGES = { en: 'English', tr: 'Turkish', de: 'German', fr: 'French', es: 'Spanish', it: 'Italian', pt: 'Portuguese', nl: 'Dutch', pl: 'Polish', ru: 'Russian', ja: 'Japanese', ko: 'Korean', zh: 'Chinese', ar: 'Arabic', hi: 'Hindi', sv: 'Swedish' };
+async function ensureProfile() {
+  const file = path.join(os.homedir(), '.config', 'kickoff', 'profile.json');
+  let data = {};
+  try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+  if (!isObject(data)) data = {};
+  const questions = [
+    ['chat_language', '--chat-language', 'Language Claude replies to you in', LANGUAGES[(process.env.LANG || '').split(/[_.\-@]/)[0].toLowerCase()] || 'English'],
+    ['repo_language', '--repo-language', 'Language of everything written into repos (code, comments, commits, docs)', 'English'],
+  ].filter(([key]) => !data[key]);
+  if (!questions.length) return;
+  const interactive = process.stdin.isTTY && process.stdout.isTTY;
+  const rl = interactive ? readline.createInterface({ input: process.stdin, output: process.stdout }) : null;
+  for (const [key, flag, question, fallback] of questions) {
+    const given = argValue(flag)?.trim();
+    data[key] = given || (rl ? (await rl.question(`${question} [${fallback}]: `)).trim() || fallback : fallback);
+  }
+  rl?.close();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+  log(`saved ${questions.map(([key]) => `${key}=${data[key]}`).join(', ')} in ${file} (famiglia's /kickoff reads it)`);
+}
+await ensureProfile();
+
+// git's blob hash: what LEGACY_2X_FILES holds, and what the state file records per file, so
+// "is this still the file we installed?" is one comparison for both.
+const blobHash = (buf) => crypto.createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
+// Every path an earlier install placed, with the hash it placed. A state file from before
+// this list existed is a 2.x install: the list generated from its last release stands in.
+const previous = isObject(state.files) ? state.files : (state.version ? LEGACY_2X_FILES : {});
+// This run's own record, written to the state file at the end.
+const installed = {};
 
 // Refreshed, not kept: a .bak left by an earlier install blocks the backup of the edit
 // this run is about to overwrite, so the protection turns itself off after one use.
@@ -56,120 +119,80 @@ function backup(file) {
 
 // a file you customized is a file you meant to customize — keep a copy before overwriting.
 // doctor.mjs reports the drift as meaningful; the installer must not destroy it silently.
+// A file still byte-identical to what an earlier install placed is not yours, only old.
 function copyAll(files, srcDir, destDir) {
   for (const f of files) {
     const src = path.join(srcDir, f);
     const dest = path.join(destDir, f);
+    const rel = path.relative(CLAUDE, dest).replace(/\\/g, '/');
+    const bytes = fs.readFileSync(src);
+    installed[rel] = blobHash(bytes);
     if (pinned.has(path.resolve(dest))) {
-      log(`kept your ${path.relative(CLAUDE, dest).replace(/\\/g, '/')} — pinned in ${STATE_FILE}`);
+      log(`kept your ${rel} — pinned in ${STATE_FILE}`);
       continue;
     }
     // per file, not once per skill: a manifest entry may be a nested path like rules/forms.md
     fs.mkdirSync(path.dirname(dest), { recursive: true });
-    if (fs.existsSync(dest) && !fs.readFileSync(dest).equals(fs.readFileSync(src))) backup(dest);
+    if (fs.existsSync(dest)) {
+      const current = fs.readFileSync(dest);
+      if (!current.equals(bytes) && blobHash(current) !== previous[rel]) backup(dest);
+    }
     fs.copyFileSync(src, dest);
   }
 }
 
-// --- 1. Prerequisite check for the optional workflow rule ---
-// --with-workflow ships rules/workflow.md plus every skill it names, one of which is
-// ralph-protocol, whose bounded execution loop runs on the ralph-loop plugin.
-if (withWorkflow && !hasRalphLoop(CLAUDE)) {
-  warn('ralph-loop plugin not found. rules/workflow.md drives its bounded execution loop through it.');
-  warn('Install it in Claude Code:  /plugin install ralph-loop@claude-plugins-official');
-  warn('Continuing install anyway — the rest of the rule works, but /ralph-loop and /cancel-ralph will not exist.');
-}
-
-// --- 2. Copy the agents, the hooks and the rules ---
+// --- 2. Copy the skills, the agents, the hooks and the rules ---
 // The agents are not optional: orchestrator-gate.mjs blocks the root's source edits and
-// names these six roles as the way through, so a gate without them is a lock with no key.
+// names these roles as the way through, so a gate without them is a lock with no key.
+const skills = skillFiles(REPO);
+for (const [skill, files] of Object.entries(skills)) copyAll(files, path.join(REPO, 'skills', skill), path.join(SKILLS, skill));
 copyAll(AGENT_FILES, path.join(REPO, 'agents'), AGENTS);
 copyAll(HOOK_FILES, path.join(REPO, 'hooks'), HOOKS);
-const RULE_FILES = [...DEFAULT_RULES];
-if (withWorkflow) RULE_FILES.push(WORKFLOW_RULE);
-copyAll(RULE_FILES, path.join(REPO, 'rules'), RULES);
+copyAll(FAMIGLIA_HOOK_FILES, path.join(REPO, 'hooks', 'famiglia'), path.join(HOOKS, 'famiglia'));
+copyAll(DEFAULT_RULES, path.join(REPO, 'rules'), RULES);
 // Named with the real directory rather than a literal ~/.claude: under CLAUDE_CONFIG_DIR
 // the two differ, and this line is the run's only confirmation of where the files landed.
-log(`copied ${AGENT_FILES.length} agents, ${HOOK_FILES.length} hook files and ${RULE_FILES.length} rules into ${CLAUDE}`);
+log(`copied ${Object.keys(skills).length} skills, ${AGENT_FILES.length} agents, ${HOOK_FILES.length + FAMIGLIA_HOOK_FILES.length} hook files and ${DEFAULT_RULES.length} rules into ${CLAUDE}`);
 
-// Always backed up before removal, not only when it differs: this version ships no copy
-// to compare against, so "did you edit it?" is a question that can no longer be answered.
+// Backed up before removal only when it differs from what an earlier install placed (its
+// hash in the state file, or in LEGACY_2X_FILES for a 2.x install); unknown files always are.
 for (const [dir, obsolete] of [[HOOKS, OBSOLETE_HOOK_FILES], [AGENTS, OBSOLETE_AGENT_FILES], [RULES, OBSOLETE_RULE_FILES]]) {
   for (const f of obsolete) {
     const stale = path.join(dir, f);
     if (!fs.existsSync(stale)) continue;
-    backup(stale);
+    const rel = path.relative(CLAUDE, stale).replace(/\\/g, '/');
+    if (blobHash(fs.readFileSync(stale)) !== (previous[rel] ?? LEGACY_2X_FILES[rel])) backup(stale);
     fs.rmSync(stale);
     log(`removed ${stale} — this version no longer ships it`);
   }
 }
 
-// workflow.md keeps the Ralph details out of the always-loaded context by pointing at
-// this skill, so the two must ship together or that reference dangles.
-if (withWorkflow) {
-  copyAll(['SKILL.md'], path.join(REPO, 'skills', 'ralph-protocol'), path.join(SKILLS, 'ralph-protocol'));
-  log(`copied skills/ralph-protocol → ${SKILLS} (loaded on demand, not every session)`);
-  // Same reason as ralph-protocol: workflow.md orders these three by name.
-  for (const skill of HANDOFF_SKILLS) copyAll(HANDOFF_FILES, path.join(REPO, 'skills', skill), path.join(SKILLS, skill));
-  log(`copied the handoff skills → ${SKILLS} (${HANDOFF_SKILLS.map((s) => `/${s}`).join(', ')}; upstream brooklyn-skills, see README for attribution)`);
-  // optimize and perf route to each other by name, and the rule's handoff order is what
-  // fires optimize unprompted — so the pair rides the rule's flag.
-  for (const skill of OPTIMIZE_SKILLS) copyAll(OPTIMIZE_FILES, path.join(REPO, 'skills', skill), path.join(SKILLS, skill));
-  log(`copied the optimize pair → ${SKILLS} (${OPTIMIZE_SKILLS.map((s) => `/${s}`).join(', ')})`);
-} else {
-  log('skipped rules/workflow.md + the ralph-protocol, handoff and optimize skills — add them with:  node install.mjs --with-workflow');
+// Whatever an earlier install placed and this one does not ship — a skill famiglia dropped,
+// a file a skill renamed. Removed, and backed up first when you changed it. A skill's backup
+// goes outside skills/: next to the file it would still be a directory holding a SKILL.md,
+// which Claude Code loads as a skill of its own.
+const BACKUPS = path.join(CLAUDE, '.consigliere-backup');
+const BASE_DIRS = [SKILLS, AGENTS, HOOKS, RULES, CLAUDE];
+let removedStale = 0;
+for (const [rel, hash] of Object.entries(previous)) {
+  const file = path.resolve(CLAUDE, rel);
+  // a hand-edited state file must not be a way to delete outside the config dir
+  if (rel in installed || !file.startsWith(CLAUDE + path.sep) || pinned.has(file) || !fs.existsSync(file)) continue;
+  if (blobHash(fs.readFileSync(file)) !== hash) {
+    if (rel.startsWith('skills/')) {
+      fs.mkdirSync(path.dirname(path.join(BACKUPS, rel)), { recursive: true });
+      fs.copyFileSync(file, path.join(BACKUPS, rel));
+      log(`backed up ${rel} → .consigliere-backup/${rel}`);
+    } else backup(file);
+  }
+  fs.rmSync(file);
+  removedStale++;
+  // up to the first directory that still holds something, never past the harness's own
+  for (let dir = path.dirname(file); !BASE_DIRS.includes(dir); dir = path.dirname(dir)) {
+    try { fs.rmdirSync(dir); } catch { break; }
+  }
 }
-
-// The skill invokes its Workflow script from beside it, so the two ship together or the
-// reference dangles. Opt-in on its own flag: a run costs up to 13 premium agents.
-if (withMergeReadiness) {
-  copyAll(MERGE_READINESS_FILES, path.join(REPO, 'skills', MERGE_READINESS_SKILL), path.join(SKILLS, MERGE_READINESS_SKILL));
-  log(`copied skills/${MERGE_READINESS_SKILL} → ${SKILLS} (run it with /${MERGE_READINESS_SKILL} once Claude Code restarts)`);
-} else {
-  log(`skipped the ${MERGE_READINESS_SKILL} review graph — add it with:  node install.mjs --with-${MERGE_READINESS_SKILL}`);
-}
-
-// No flag: a prompt file with no runtime cost, and grill-me is only the slash wrapper
-// that runs it.
-for (const skill of GRILLING_SKILLS) copyAll(GRILLING_FILES, path.join(REPO, 'skills', skill), path.join(SKILLS, skill));
-log(`copied the grilling pair → ${SKILLS} (${GRILLING_SKILLS.map((s) => `/${s}`).join(', ')}; upstream mattpocock/skills, see README for attribution)`);
-
-// No flag: an upgrade command you have to opt into is one you do not have when the
-// update notice arrives.
-copyAll(UPGRADE_FILES, path.join(REPO, 'skills', UPGRADE_SKILL), path.join(SKILLS, UPGRADE_SKILL));
-log(`copied skills/${UPGRADE_SKILL} → ${SKILLS} (run it with /${UPGRADE_SKILL} when a new version lands)`);
-
-// No flag: it is the enforcement pass for rules/coding-discipline.md, which is already a
-// default rule, and it costs nothing until you run /yagni.
-copyAll(YAGNI_FILES, path.join(REPO, 'skills', YAGNI_SKILL), path.join(SKILLS, YAGNI_SKILL));
-log(`copied skills/${YAGNI_SKILL} → ${SKILLS} (run it with /${YAGNI_SKILL} once Claude Code restarts)`);
-
-// No flag: the roles it spawns are default agents, and it is inert until a Workflow call
-// reads the script beside its SKILL.md.
-copyAll(IMPLEMENT_FILES, path.join(REPO, 'skills', IMPLEMENT_SKILL), path.join(SKILLS, IMPLEMENT_SKILL));
-log(`copied skills/${IMPLEMENT_SKILL} → ${SKILLS} (one worker, then a reviewer and a tester at once)`);
-
-// No flag: rules/workflow.md names this skill as the handoff's review step, so a rule
-// pointing at a skill that is not there is the dangling half of a feature.
-copyAll(REVIEW_FILES, path.join(REPO, 'skills', REVIEW_SKILL), path.join(SKILLS, REVIEW_SKILL));
-log(`copied skills/${REVIEW_SKILL} → ${SKILLS} (tier, one reviewer, then the lint on what came back)`);
-
-// No flag: it is model-invoked on any bug, so a missing one cannot be asked for.
-copyAll(DEBUGGING_FILES, path.join(REPO, 'skills', DEBUGGING_SKILL), path.join(SKILLS, DEBUGGING_SKILL));
-log(`copied skills/${DEBUGGING_SKILL} → ${SKILLS} (upstream obra/superpowers, see README for attribution)`);
-
-// No flag: like yagni, it is inert until you run /wizard.
-copyAll(WIZARD_FILES, path.join(REPO, 'skills', WIZARD_SKILL), path.join(SKILLS, WIZARD_SKILL));
-log(`copied skills/${WIZARD_SKILL} → ${SKILLS} (run it with /${WIZARD_SKILL}; upstream mattpocock/skills, see README for attribution)`);
-
-// No flag: like yagni, it is inert until you run /almost-paid.
-copyAll(ALMOST_PAID_FILES, path.join(REPO, 'skills', ALMOST_PAID_SKILL), path.join(SKILLS, ALMOST_PAID_SKILL));
-log(`copied skills/${ALMOST_PAID_SKILL} → ${SKILLS} (run it with /${ALMOST_PAID_SKILL}; upstream nestyme/awesome-prompts, see README for attribution)`);
-
-// shadcn/ui's skill, carrying this repo's edits to its rules. Model-invoked rather than
-// a slash command, so it costs nothing until Claude is actually working on shadcn code.
-copyAll(SHADCN_FILES, path.join(REPO, 'skills', SHADCN_SKILL), path.join(SKILLS, SHADCN_SKILL));
-log(`copied skills/${SHADCN_SKILL} → ${SKILLS} (upstream shadcn/ui; see README for attribution)`);
+if (removedStale) log(`removed ${removedStale} file${removedStale === 1 ? '' : 's'} an earlier version installed and this one no longer ships`);
 
 // --- 3. Idempotent settings.json merge (never clobbers existing hooks) ---
 let settings = {};
@@ -191,6 +214,19 @@ function ensureHook(event, matcher, script) {
   block.hooks.push({ type: 'command', command: hookCommand(HOOKS, script) });
   return true;
 }
+// famiglia's install-hooks.py registers its handlers the same way and calls one "already
+// installed" when any handler of that event runs hooks/famiglia/<script>, whatever its
+// flags or matcher. Matching on that alone means a later /kickoff reports "Nothing to do"
+// and neither of us registers a handler twice. The shape is its too: a group of its own,
+// `timeout: 10`, and the interpreter's absolute path (see the python check above).
+function ensureFamigliaHook(event, matcher, script, args) {
+  settings.hooks[event] ??= [];
+  const marker = famigliaMarker(script);
+  if (settings.hooks[event].some((b) => (b.hooks || []).some((h) => String(h.command || '').replace(/\\/g, '/').includes(marker)))) return false;
+  const hook = { type: 'command', command: famigliaCommand(python, HOOKS, script, args), timeout: 10 };
+  settings.hooks[event].push(matcher ? { matcher, hooks: [hook] } : { hooks: [hook] });
+  return true;
+}
 // An entry an older version of this installer wrote, under an (event, matcher) the
 // manifest no longer lists, would otherwise run forever — nothing else ever removes one.
 // Matched by the exact command this installer writes, so a wrapper of yours around the
@@ -202,7 +238,7 @@ function pruneStale() {
     if (!Array.isArray(blocks)) continue;
     for (const block of blocks) {
       block.hooks = (block.hooks || []).filter((h) => {
-        const mine = HOOK_FILES.some((s) => h.command === hookCommand(HOOKS, s));
+        const mine = [...HOOK_FILES, ...OBSOLETE_HOOK_FILES].some((s) => h.command === hookCommand(HOOKS, s));
         if (!mine || wanted.includes(`${event}\0${block.matcher || ''}\0${h.command}`)) return true;
         removed.push(`${event}${block.matcher ? `/${block.matcher}` : ''}`);
         return false;
@@ -216,19 +252,23 @@ function pruneStale() {
 
 // Fills in the settings this loop is tuned against, and only where you have no value of
 // your own — a key you already set is yours, even when it disagrees with ours. Returns
-// the keys it added so the run says exactly what changed in your settings.json.
+// the keys it added so the run says exactly what changed in your settings.json. An object
+// you already have is filled key by key (skillOverrides, attribution), so one entry of yours
+// never costs you the rest, and never loses to ours.
 function fillDefaults(target, defaults, prefix) {
   const filled = [];
   for (const [key, value] of Object.entries(defaults)) {
+    if (isObject(value) && isObject(target[key])) { filled.push(...fillDefaults(target[key], value, `${prefix}${key}.`)); continue; }
     if (key in target) continue;
-    target[key] = value;
-    filled.push(`${prefix}${key}=${value}`);
+    target[key] = structuredClone(value);
+    filled.push(`${prefix}${key}=${isObject(value) ? JSON.stringify(value).slice(0, 40) + '…' : value}`);
   }
   return filled;
 }
 
 let added = 0;
 for (const [event, matcher, script] of HOOK_ENTRIES) added += ensureHook(event, matcher, script) ? 1 : 0;
+for (const [event, matcher, script, args] of FAMIGLIA_HOOKS) added += ensureFamigliaHook(event, matcher, script, args) ? 1 : 0;
 const stale = pruneStale();
 // an env that is not an object is yours to fix — writing into it would throw, and
 // replacing it would destroy whatever you meant by it
@@ -286,13 +326,13 @@ if (usableEnv && /^(1|true|yes|on)$/i.test(settings.env.CLAUDE_CODE_EXPERIMENTAL
   warn('Remove it and run `node doctor.mjs` for the rest of the reason.');
 }
 
-// --- 4. Version stamp for update-check.mjs ---
+// --- 4. Version stamp for update-check.mjs, and the record of what this run installed ---
 // The installed side carries no manifest, so the hook has nothing to compare against
 // unless the installer leaves the version and the clone it came from behind. `latest` is
 // dropped on every install: it describes a comparison against a version now superseded.
 // checkedAt goes back to 0 with it: a cache from before this install describes a
 // comparison against the version it just replaced, so the next session should re-check.
-fs.writeFileSync(statePath, JSON.stringify({ ...state, version: VERSION, repo: REPO, flags, latest: null, checkedAt: 0 }, null, 2) + '\n');
+fs.writeFileSync(statePath, JSON.stringify({ ...state, version: VERSION, repo: REPO, flags, files: installed, latest: null, checkedAt: 0 }, null, 2) + '\n');
 log(`recorded version ${VERSION} in ${statePath} — update-check.mjs compares it against this clone's tags once a day`);
 
 // --- 5. Leftovers from the Codex Sol era (tag v1-sol) ---
@@ -303,4 +343,4 @@ if (fs.existsSync(watchdog)) {
 }
 
 log('Verify the gate\'s payload assumption against this Claude Code build: node doctor.mjs --probe');
-log('done. Restart Claude Code (plain `claude`) so the agents, rules and hooks load. See README for how the topology works.');
+log('done. Restart Claude Code (plain `claude`) so the skills, agents, rules and hooks load. See README for how the topology works.');

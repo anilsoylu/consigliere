@@ -31,8 +31,8 @@ A checklist, `[x]` for success and `[ ]` for failure, with the real version numb
 
 ```
 ## consigliere upgrade
-- [x] Pulled v1.2.0 -> v1.2.1
-- [x] Reinstalled (flags: --with-workflow)
+- [x] Pulled v2.16.0 -> v3.0.0
+- [x] Reinstalled (flags: --with-release-permissions)
 - [x] Doctor: 16 pass, 1 warn, 0 fail
 ```
 

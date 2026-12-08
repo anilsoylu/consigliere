@@ -1,0 +1,10 @@
+{
+  "repo": "https://github.com/anilsoylu/famiglia-agent-skills",
+  "ref": "7c1320e2676f3fa8c1f38a0c713574337371fca9",
+  "overlays": {
+    "skills/dev-flow/SKILL.md": "4bbe3363f92621849b1eff5f5c69c4f34a8d26cc",
+    "skills/dev-flow/stages.md": "55e152cc29ea2138b76ad10a55cc428efdc06b99",
+    "skills/kickoff/references/agents/worker.md": "48079ed99daea0d7fc95eba02a5547c028519864",
+    "skills/ui-flow/SKILL.md": "c6dc20f6b568f29bf4ecb6f0332d878880a669d4"
+  }
+}
