@@ -9,9 +9,11 @@ import crypto from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-import { STATE_FILE, HOOK_FILES, OBSOLETE_HOOK_FILES, AGENT_FILES, DEFAULT_RULES, FAMIGLIA_HOOKS, RELEASE_PERMISSIONS, RECOMMENDED_ENV, RECOMMENDED_SETTINGS, hookCommand, skillFiles } from '../manifest.mjs';
+import { STATE_FILE, HOOK_FILES, OBSOLETE_HOOK_FILES, AGENT_FILES, DEFAULT_RULES, FAMIGLIA_HOOKS, RELEASE_PERMISSIONS, RECOMMENDED_ENV, RECOMMENDED_SETTINGS, hookCommand, skillFiles, findPython } from '../manifest.mjs';
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+// The Windows runner has `python` or `py`, not always `python3`: use the interpreter the installer would.
+const PY = findPython() ?? 'python3';
 const INSTALL = path.join(REPO, 'install.mjs');
 const temps = [];
 
@@ -381,13 +383,13 @@ test('registers the famiglia hooks once, however often it runs and whoever got t
 
   // famiglia's own installer, run first on a fresh home: ours must recognise its entries
   const other = temp();
-  execFileSync('python3', [path.join(REPO, 'skills', 'kickoff', 'scripts', 'install-hooks.py')], { env: envFor(other), stdio: 'pipe' });
+  execFileSync(PY, [path.join(REPO, 'skills', 'kickoff', 'scripts', 'install-hooks.py')], { env: envFor(other), stdio: 'pipe' });
   install(other);
   assert.equal(count(other, 'PreToolUse', 'guard.py'), 1);
   assert.equal(count(other, 'Stop', 'stop-check.py'), 1);
 
   // and the other way round: kickoff finds nothing left to do after ours
-  const plan = execFileSync('python3', [path.join(REPO, 'skills', 'kickoff', 'scripts', 'install-hooks.py'), '--dry-run'], { env: envFor(home), encoding: 'utf8' });
+  const plan = execFileSync(PY, [path.join(REPO, 'skills', 'kickoff', 'scripts', 'install-hooks.py'), '--dry-run'], { env: envFor(home), encoding: 'utf8' });
   assert.match(plan, /Nothing to do/);
 });
 
@@ -403,7 +405,7 @@ test('writes the kickoff profile in profile.py\'s shape from flags only, never f
 
   const one = install(null, ['--chat-language', 'Turkish'], { LANG: 'de_DE.UTF-8' });
   assert.deepEqual(JSON.parse(read(profilePathOf(one))), { chat_language: 'Turkish' }, 'only what the flags provided');
-  const shown = spawnSync('python3', [path.join(REPO, 'skills', 'kickoff', 'scripts', 'profile.py'), 'show'], { env: envFor(one), encoding: 'utf8' });
+  const shown = spawnSync(PY, [path.join(REPO, 'skills', 'kickoff', 'scripts', 'profile.py'), 'show'], { env: envFor(one), encoding: 'utf8' });
   assert.match(shown.stdout, /needs-profile/, 'profile.py still calls it incomplete, so /kickoff asks for the rest');
 });
 

@@ -144,7 +144,9 @@ test('edit gate leaves prose, plans, temp space and Claude config uncounted', ()
   assert.equal(envHook(GATE, write_(sid, '/repo/src/a.ts', 'x'), cfg), '');
   assert.equal(envHook(GATE, write_(sid, '/repo/src/b.ts', 'x'), cfg), '');
   // The trailing separator is why /tmpfoo is not /tmp, nor a sibling of the hook temp dir.
-  assert.equal(decision(envHook(GATE, write_(session('sibling'), `${HOOK_TMP}-x/a.ts`, lines(41)), cfg)), 'deny');
+  // The hook always exempts /tmp too, so on Linux this pair needs a hook temp dir outside it.
+  const hookTmp = tmp('consigliere-hooktmp-', REPO_BASE);
+  assert.equal(decision(envHook(GATE, write_(session('sibling'), `${hookTmp}-x/a.ts`, lines(41)), cfg, null, hookTmp)), 'deny');
   assert.equal(decision(envHook(GATE, write_(session('tmpfoo'), '/tmpfoo/x.ts', lines(41)), cfg)), 'deny');
 });
 
@@ -381,8 +383,10 @@ test('the root cannot change code in a project that has not been through kickoff
   assert.equal(flow(editIn(session('kick'), dir, 'README.md'), cfg), '', 'Markdown is not code');
   assert.equal(flow(editIn(session('kick'), dir, 'src/a.ts', { agent_id: 'sub-1' }), cfg), '', 'subagents pass');
   assert.equal(flow(editIn(session('kick'), dir, 'src/a.ts'), cfgFixture({ skills: [] })), '', 'no kickoff skill, no gate');
+  // REPO_BASE can sit inside this checkout (Linux), so stop git's upward search at the fixture.
   const plain = tmp('consigliere-plain-', REPO_BASE);
-  assert.equal(flow(editIn(session('kick'), plain, 'a.ts'), cfg), '', 'not a repo');
+  process.env.GIT_CEILING_DIRECTORIES = path.dirname(plain);
+  try { assert.equal(flow(editIn(session('kick'), plain, 'a.ts'), cfg), '', 'not a repo'); } finally { delete process.env.GIT_CEILING_DIRECTORIES; }
   write(dir, 'CLAUDE.md', `# p\n${KICK}\nrules\n<!-- kickoff:end -->\n`);
   assert.equal(flow(editIn(session('kick'), dir, 'src/a.ts'), cfg), '');
 });
