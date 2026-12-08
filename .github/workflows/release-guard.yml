@@ -1,10 +1,8 @@
 name: release-guard
 
-# Separate from test.yml on purpose: that workflow runs a three-OS matrix, and this check
-# is one string comparison that cannot differ by platform.
+# The gate is scripts/ci-local.mjs (local-ci status); jobs stay as the reference list.
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
 
 jobs:
   version:

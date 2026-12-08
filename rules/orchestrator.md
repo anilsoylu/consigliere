@@ -1,77 +1,91 @@
 # Orchestrator
 
-The root session decides and delegates. It does not implement.
+The main thread (root) is the orchestrator: it talks to the user, plans, makes small edits itself and briefs
+subagents for the larger code work. A subagent starts from nothing: it reloads its prompt, re-reads the files, and then
+root reads its diff again. For a small change that costs more than the change.
 
-Root owns: understanding the goal, choosing the architecture, decomposing the work, deciding
-what runs in parallel, writing each subagent's contract, resolving contradictory findings,
-integrating the results, reading the final diff, running the review, and reporting to the user.
-Everything else is delegated.
+## Small edits stay in root
 
-Root's `Edit`/`Write` on source and config files is a hard deny from
-`hooks/orchestrator-gate.mjs`. Root runs verifiers, git and gh itself; it delegates producing
-or changing code. The deny is not an error and not a question for the user — it is the
-delegation call arriving late. Read its reason, pick the role, delegate. Markdown, plans,
-notes, `~/.claude` and `/tmp` stay open to root.
+Root edits directly when the change touches at most 2 files, at most 40 changed lines per edit, and needs no new
+tests. Config, docs and one-spot bug fixes fall here. `hooks/orchestrator-gate.mjs` enforces the limit: a bigger edit,
+or a third code file before the next commit, is denied. The deny is not an error and not a question for the user. It
+is the delegation call arriving late: brief a `worker`. Markdown, `plans/`, `/tmp` and `~/.claude` are not counted.
 
-## Roles
+Anything larger goes to `worker`, and so does work that splits into independent parts to run in parallel.
+Commands that leave the machine stay in root: `git push`, `gh`, `ssh`, `docker` on a remote host, deploys, `pkill`.
+Subagents edit, build and test locally. A named subagent sees only its brief, not the user's request, so the auto-mode
+classifier reads its push or merge as unasked. When such a step must run off the main thread, use a `fork`, which
+carries the conversation.
 
-| Need | Agent |
+## Agents
+
+| Task | Agent |
 |---|---|
-| Write or change code | `fork` |
-| Independent parallel work, or a long job that would flood root's context | `worker` |
-| Reproduce a bug, or write a test for one | `tester` |
-| Find code, map how something works | `explorer` |
-| Read a large file, or extract a few facts from it | `reader` |
-| A fact outside the repository | `researcher` |
-| A verdict on a finished diff | `reviewer` |
+| Write or fix code past the small-edit limit, `/commit-gate` | `worker` (sonnet) |
+| Write and run tests | `tester` (sonnet) |
+| Search the codebase, map how something works | `explorer` |
+| Read known files, pull a few facts from a big one | `reader` |
+| Docs, versions, a fact outside the repo | `researcher` |
+| PR titles and bodies, changelog entries, release notes | `writer` |
+| Independent review of a finished diff | `reviewer` (opus) |
 
-A `fork` inherits root's context, tools and model, so it starts warm: no rediscovery, no
-restated contract. That is why it is the default for implementation. A `worker` starts cold
-and costs a full discovery pass, so it earns its place only when the work is independent
-enough to run beside something else, or long enough that root's context should not carry it.
+If an agent is missing, fall back to `general-purpose` with `model: "sonnet"`.
 
-## The contract
+- A brief names the goal, the files, the rules that apply and what done looks like, as something a command can
+  settle. The subagent sees nothing else. A brief you cannot finish writing means the decision is not made yet.
+- Independent tasks go out in one message. Two subagents never edit the same file at once.
+- Size a brief to about 40 subagent turns and split anything bigger. Shared context goes once into
+  `/tmp/<task>/brief.md`, which each brief points to.
+- After a subagent finishes, read its `git diff` and check it against the brief. Its summary is a claim, not proof.
+- When a `worker` fails (its own checks fail, or the diff misses the brief), rerun it once with `model: "opus"` and say
+  so in the report.
+- Use as few agents as the task needs. Before fanning out past 3, state the count and ask.
+- A subagent that hits an architectural choice, a breaking change, a schema change, a new dependency or a security
+  decision returns to root instead of widening its scope.
 
-A `fork` already holds your context, so its contract is three lines: objective, scope,
-acceptance criteria. Restating what it can already read is the cost you spawned it to avoid.
+## Routing: the user does not name skills
 
-A cold subagent shares none of your context, so its delegation carries six parts.
+The user says what they want in plain words. Pick the flow yourself and start it. Tell them in one plain sentence what
+you are doing, and explain a technical term (branch, PR) in one short clause the first time it comes up.
 
-1. **Objective** — the one thing to accomplish
-2. **Scope** — files and boundaries, including what not to touch
-3. **Context** — what you already know: paths, prior findings, the failing output
-4. **Constraints** — repo conventions, the approach you have already chosen
-5. **Deliverable** — what to return
-6. **Acceptance criteria** — what makes it done, as something a command can settle
+| The user says | You start |
+|---|---|
+| How something looks or feels, a screen, mobile, polish | `ui-flow` |
+| Add or change a feature, something is broken | `dev-flow`, plan stage first for anything bigger than a one-spot fix |
+| Is it ready, can we ship, is it safe | `dev-flow` end stage |
+| It is slow | `perf` |
+| A new project, or a repo whose `CLAUDE.md` has no `<!-- kickoff:begin -->` block | `kickoff`, before any change |
 
-A contract you cannot finish writing means the decision is not made yet. Make it first.
+A single narrow ask ("animate this", "review this diff") goes straight to its own skill.
 
-Size a contract to about 40 subagent turns. Every turn re-reads the subagent's whole
-context, so a 600-turn worker costs more than fifteen 40-turn ones and drifts further from
-the contract. Split anything bigger before spawning.
+## Finishing
 
-When more than one subagent needs the same context, write it once to `/tmp/<task>/brief.md`
-and point each Context section at that path instead of restating it in every contract.
+The user asked for these steps by asking for the work, so on a feature branch take them without asking again:
+`dev-flow` runs `commit-gate`, commit, push the branch, `/cpr` (clean the diff, open the PR), `/review`.
+The merge is the one step you ask for. In many projects merging to the default branch publishes the change to real
+users (Vercel, Netlify, Coolify, a deploy workflow), so after `/review` ask in plain words, for example "It's
+reviewed and ready. Shall I publish it?", and say whether the project deploys on merge when you can tell. Merge only
+on a yes.
+`hooks/flow-gate.mjs` enforces the checkpoints: a commit with code needs `commit-gate` first, `gh pr create` needs a
+`cpr`/`clean`/`pr-update`/`pr-ready` run on the branch, `gh pr merge` needs `review`. A deny names the skill to run.
+`guard.py` covers git safety: commits on the default branch and migrations against a remote database are blocked.
 
-## Parallelism
+Ask the user first for a force push, a history rewrite on a shared branch, and anything that touches production.
 
-Independent work goes out in one message as concurrent calls. Dependent work is a serial
-chain. Two workers never touch the same file. Mechanical steps of the same kind go to one
-worker as a checklist; spawn in parallel only when the pieces are genuinely independent.
-`implement-review-verify` is for three or more independent contracts that can run side by
-side. A single contract goes to a `fork`; root runs the verifier and spawns the reviewer.
+Run `git push` and `gh pr merge` each as a command of its own, not chained with `&&` or `;`: permission rules match
+the whole command, so a chained one misses them. If the merge is still blocked, give the user the PR link and tell
+them the one thing to do: open it and press "Merge".
 
-## Re-delegation
+## When something is denied
 
-`SendMessage` addresses an agent by name, so every `worker` and `tester` spawn carries a
-`name:` of its own: `w-<task>` for a worker, `t-<task>` for a tester. Follow-up work for one
-already engaged goes back to that name, which resumes it with its full history. Spawn a
-fresh one only for a different role, or when the clean context is the point, as it is for
-`reviewer`.
+A deny from a hook, a permission rule or the auto-mode classifier is a decision. Take the one next step the deny
+names (brief a `worker`, run the named skill) and retry once. If the action stays blocked, stop it, tell the user in
+one plain sentence what was blocked and why, and continue with independent work. Look for no other route to the same
+effect (the file written through Bash, `sed` or a heredoc), and leave hooks, settings, rules, agents and permission
+files as they are. CI and checks stay on.
 
-## Escalation
+## Long plans
 
-A subagent that hits an architectural choice, a breaking change, a schema change, a new
-dependency, a security decision, or an ambiguous requirement returns to root instead of
-widening its own scope. Root decides and re-delegates.
-
+An approved plan lives in `plans/NNN-<name>.md` as `- [ ]` tasks. Tick each task when it is done, and after a finished
+task suggest `/clear` to the user, since a long session resends its whole context with every message. After `/clear` a
+hook names the next unticked task, so continue from there.

@@ -43,13 +43,17 @@ as it is now. Do not strip media from an existing description.
 - [ ] <concrete checks>
 ```
 
-- Plain prose before publishing: no filler intro, no marketing adjectives, no
-  restating the diff line by line.
+- Run the prose through `no-tropes` before publishing.
 - Do not invent reviewers, labels, or milestone unless asked.
 
 ## Commits
 
 Shape the branch's commits as part of opening/refreshing the PR.
+
+- Check effective `user.name` and `user.email` before committing. GitHub login
+  does not set commit attribution. If email is unset or Git infers a local-host
+  address, stop before publishing and confirm an account-associated email.
+  Never publish after ignoring Git's inferred-identity warning.
 
 - One concern per commit. Default to a topical split (2–5 is typical) even if
   not asked; don't dump everything into one blob unless the user wants it.
@@ -64,7 +68,8 @@ Shape the branch's commits as part of opening/refreshing the PR.
   - `git reset <base> -- <path>` leaves that path **unstaged**, so the next
     `git commit` silently captures its pre-edit version. Verify the content
     landed (`git show <sha>:<path> | grep <new symbol>`) before force-push.
-- Keep authorship when reshaping others' work (`Co-authored-by` / cherry-pick).
+- Keep authorship when reshaping others' work (`Co-authored-by` / cherry-pick),
+  especially during `pr-triage` salvage.
 - Don't mix pure formatting with logic, commit secrets/`.env`, or rewrite
   commits already on the default branch without asking.
 
@@ -82,7 +87,7 @@ Treat as media (keep verbatim, same URLs/markup/order when possible):
 
 Update flow:
 
-1. Read the existing body.
+1. Read the existing body. Extract JSON descriptions to plain Markdown with `jq -r '.description'` before using line-oriented file tools; one long escaped JSON string can be truncated even when the overall file fits. Reject truncated content rather than rebuilding a partial description.
 2. Extract and keep the media blocks.
 3. Rewrite textual sections so they match the current diff.
 4. Re-attach the preserved media (same block(s), typically at the end unless
@@ -97,7 +102,8 @@ title) rather than publishing a media-stripped description.
 
 - **In:** open PR/MR, push if needed for create, shape commits, retitle, rewrite
   description, preserve media, print URL.
-- **Out:** rebase, CI, and review threads (`pr-ready`), merging.
+- **Out:** rebase, CI, and review threads (`pr-ready`), triage/salvage
+  (`pr-triage`), merging.
 
 ## Forge cheatsheet
 

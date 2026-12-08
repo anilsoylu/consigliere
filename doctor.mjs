@@ -6,13 +6,13 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { STATE_FILE, HOOK_FILES, AGENT_FILES, DEFAULT_RULES, WORKFLOW_RULE, HOOK_ENTRIES, HANDOFF_SKILLS, GRILLING_SKILLS, GRILLING_FILES, OPTIMIZE_SKILLS, MERGE_READINESS_SKILL, MERGE_READINESS_FILES, UPGRADE_SKILL, UPGRADE_FILES, YAGNI_SKILL, YAGNI_FILES, IMPLEMENT_SKILL, IMPLEMENT_FILES, REVIEW_SKILL, REVIEW_FILES, WIZARD_SKILL, WIZARD_FILES, ALMOST_PAID_SKILL, ALMOST_PAID_FILES, DEBUGGING_SKILL, DEBUGGING_FILES, SHADCN_SKILL, SHADCN_FILES, RELEASE_PERMISSIONS, RECOMMENDED_ENV, RECOMMENDED_SETTINGS, claudeDir as resolveClaudeDir, hookCommand, hasRalphLoop } from './manifest.mjs';
+import { STATE_FILE, HOOK_FILES, AGENT_FILES, DEFAULT_RULES, HOOK_ENTRIES, FAMIGLIA_HOOKS, FAMIGLIA_HOOK_FILES, famigliaMarker, RELEASE_PERMISSIONS, RECOMMENDED_ENV, RECOMMENDED_SETTINGS, claudeDir as resolveClaudeDir, hookCommand, findPython, skillFiles, interpreterOf, pythonAtLeast } from './manifest.mjs';
 
 const REPO = path.dirname(fileURLToPath(import.meta.url));
 const USAGE = `Usage: node doctor.mjs [--json] [--probe]
 
 Checks a Consigliere install; --probe also records its result. Exits non-zero
-only on hard failures (missing repo assets, unusable settings.json); an
+only on hard failures (missing repo assets, unusable settings.json, no Python); an
 incomplete install is a warning — fix it by re-running node install.mjs.
 
 --probe additionally spends one short headless \`claude -p\` run to check that the
@@ -26,6 +26,8 @@ const list = (files) => files.join(', ');
 // everything matched would be false about the one file you deliberately replaced.
 const except = (kept) => (kept.length ? `, except ${list(kept)} kept as yours` : '');
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// Hundreds of files can be missing at once; name the first few and count the rest.
+const brief = (items) => (items.length > 8 ? `${list(items.slice(0, 8))} and ${items.length - 8} more` : list(items));
 const sameBytes = (a, b) => exists(a) && exists(b) && fs.readFileSync(a).equals(fs.readFileSync(b));
 
 // A file that exists but no longer matches this repo is not the file you think is in use,
@@ -112,6 +114,7 @@ export function runChecks(options = {}) {
 
   const missingRepoAssets = [
     ...HOOK_FILES.map((f) => path.join(repo, 'hooks', f)),
+    ...FAMIGLIA_HOOK_FILES.map((f) => path.join(repo, 'hooks', 'famiglia', f)),
     ...AGENT_FILES.map((f) => path.join(repo, 'agents', f)),
     ...DEFAULT_RULES.map((f) => path.join(repo, 'rules', f)),
     path.join(repo, 'install.mjs'),
@@ -141,7 +144,7 @@ export function runChecks(options = {}) {
       ? status('warn', 'agents', `missing: ${list(agents.missing)}; orchestrator-gate.mjs will block the root's source edits naming subagents that do not exist — rerun node install.mjs`)
       : agents.modified.length
         ? status('warn', 'agents', `customized locally, no longer this repo's: ${list(agents.modified)}`)
-        : status('pass', 'agents', `the six subagents are installed and match this repo${except(agents.kept)}`)
+        : status('pass', 'agents', `the seven subagents are installed and match this repo${except(agents.kept)}`)
   );
 
   const hooks = compare(HOOK_FILES, path.join(repo, 'hooks'), hooksDir);
@@ -163,108 +166,30 @@ export function runChecks(options = {}) {
         : status('pass', 'installed rules', `the default rules are installed and match this repo${except(rules.kept)}`)
   );
 
-  const upgrade = compare(UPGRADE_FILES, path.join(repo, 'skills', UPGRADE_SKILL), path.join(skillsDir, UPGRADE_SKILL));
-  checks.push(
-    upgrade.missing.length
-      ? status('warn', 'upgrade skill', `not installed (${list(upgrade.missing)}); rerun node install.mjs to restore, or ignore this if you removed it on purpose`)
-      : upgrade.modified.length
-        ? status('warn', 'upgrade skill', `customized locally, no longer this repo's: ${list(upgrade.modified)}`)
-        : status('pass', 'upgrade skill', `the /${UPGRADE_SKILL} command is installed and matches this repo${except(upgrade.kept)}`)
-  );
-
-  // Default skill, so unlike merge-readiness its absence is a finding, not a skip.
-  const yagni = compare(YAGNI_FILES, path.join(repo, 'skills', YAGNI_SKILL), path.join(skillsDir, YAGNI_SKILL));
-  checks.push(
-    yagni.missing.length
-      ? status('warn', 'yagni skill', `not installed (${list(yagni.missing)}); rerun node install.mjs to restore, or ignore this if you removed it on purpose`)
-      : yagni.modified.length
-        ? status('warn', 'yagni skill', `customized locally, no longer this repo's: ${list(yagni.modified)}`)
-        : status('pass', 'yagni skill', `the yagni deletion pass is installed and matches this repo${except(yagni.kept)}`)
-  );
-
-  // Default like yagni, and the pair is one feature: SKILL.md tells the root to pass the
-  // script beside it, so either half alone is a dangling reference.
-  const implement = compare(IMPLEMENT_FILES, path.join(repo, 'skills', IMPLEMENT_SKILL), path.join(skillsDir, IMPLEMENT_SKILL));
-  checks.push(
-    implement.missing.length
-      ? status('warn', 'implement-review-verify skill', `not installed (${list(implement.missing)}); rerun node install.mjs to restore, or ignore this if you removed it on purpose`)
-      : implement.modified.length
-        ? status('warn', 'implement-review-verify skill', `customized locally, no longer this repo's: ${list(implement.modified)}`)
-        : status('pass', 'implement-review-verify skill', `the implement/review/verify workflow and its script are installed and match this repo${except(implement.kept)}`)
-  );
-
-  // The handoff's review step. rules/workflow.md names it, so a missing one leaves the rule
-  // pointing at nothing.
-  const review = compare(REVIEW_FILES, path.join(repo, 'skills', REVIEW_SKILL), path.join(skillsDir, REVIEW_SKILL));
-  checks.push(
-    review.missing.length
-      ? status('warn', 'review skill', `not installed (${list(review.missing)}); rerun node install.mjs to restore, or ignore this if you removed it on purpose`)
-      : review.modified.length
-        ? status('warn', 'review skill', `customized locally, no longer this repo's: ${list(review.modified)}`)
-        : status('pass', 'review skill', `the review path and its lint are installed and match this repo${except(review.kept)}`)
-  );
-
-  // Default like yagni: a prompt file with no runtime cost, inert until it is invoked.
-  const grilling = { missing: [], modified: [], kept: [] };
-  for (const skill of GRILLING_SKILLS) {
-    const r = compare(GRILLING_FILES, path.join(repo, 'skills', skill), path.join(skillsDir, skill));
-    grilling.missing.push(...r.missing.map((f) => `${skill}/${f}`));
-    grilling.modified.push(...r.modified.map((f) => `${skill}/${f}`));
-    grilling.kept.push(...r.kept.map((f) => `${skill}/${f}`));
+  // One check for every skill: skills/ is synced from famiglia, so which skills exist is
+  // whatever the clone holds. A skill you removed on purpose reads the same as a broken
+  // install, hence the closing clause.
+  const skillsMissing = [];
+  const skillsModified = [];
+  const skillsKept = [];
+  const repoSkills = skillFiles(repo);
+  for (const [skill, files] of Object.entries(repoSkills)) {
+    const result = compare(files, path.join(repo, 'skills', skill), path.join(skillsDir, skill));
+    if (result.missing.length === files.length) skillsMissing.push(skill);
+    else skillsMissing.push(...result.missing.map((f) => `${skill}/${f}`));
+    skillsModified.push(...result.modified.map((f) => `${skill}/${f}`));
+    skillsKept.push(...result.kept.map((f) => `${skill}/${f}`));
   }
   checks.push(
-    grilling.missing.length
-      ? status('warn', 'grilling skills', `not installed (${list(grilling.missing)}); rerun node install.mjs to restore, or ignore this if you removed it on purpose`)
-      : grilling.modified.length
-        ? status('warn', 'grilling skills', `customized locally, no longer this repo's: ${list(grilling.modified)}`)
-        : status('pass', 'grilling skills', `the grilling interview and its /grill-me wrapper are installed and match this repo${except(grilling.kept)}`)
-  );
-
-  // Default, and model-invoked like shadcn: a missing one fails silently in use, because
-  // Claude just debugs by guesswork instead of reporting the skill it could not load.
-  const debugging = compare(DEBUGGING_FILES, path.join(repo, 'skills', DEBUGGING_SKILL), path.join(skillsDir, DEBUGGING_SKILL));
-  checks.push(
-    debugging.missing.length
-      ? status('warn', 'systematic-debugging skill', `not installed (${list(debugging.missing)}); rerun node install.mjs to restore, or ignore this if you removed it on purpose`)
-      : debugging.modified.length
-        ? status('warn', 'systematic-debugging skill', `customized locally, no longer this repo's: ${list(debugging.modified)}`)
-        : status('pass', 'systematic-debugging skill', `the debugging process and its techniques are installed and match this repo${except(debugging.kept)}`)
-  );
-
-  // Default like yagni. template.sh is the library every generated wizard runs on, so a
-  // modified one silently changes every wizard authored after it.
-  const wizard = compare(WIZARD_FILES, path.join(repo, 'skills', WIZARD_SKILL), path.join(skillsDir, WIZARD_SKILL));
-  checks.push(
-    wizard.missing.length
-      ? status('warn', 'wizard skill', `not installed (${list(wizard.missing)}); rerun node install.mjs to restore, or ignore this if you removed it on purpose`)
-      : wizard.modified.length
-        ? status('warn', 'wizard skill', `customized locally, no longer this repo's: ${list(wizard.modified)}`)
-        : status('pass', 'wizard skill', `the wizard generator and its template are installed and match this repo${except(wizard.kept)}`)
-  );
-
-  // Default like yagni. cohort_value.py is what prices every cohort, so a modified one
-  // changes every projection the skill puts on a dashboard.
-  const almostPaid = compare(ALMOST_PAID_FILES, path.join(repo, 'skills', ALMOST_PAID_SKILL), path.join(skillsDir, ALMOST_PAID_SKILL));
-  checks.push(
-    almostPaid.missing.length
-      ? status('warn', 'almost-paid skill', `not installed (${list(almostPaid.missing)}); rerun node install.mjs to restore, or ignore this if you removed it on purpose`)
-      : almostPaid.modified.length
-        ? status('warn', 'almost-paid skill', `customized locally, no longer this repo's: ${list(almostPaid.modified)}`)
-        : status('pass', 'almost-paid skill', `the almost-paid skill and its pricing tool are installed and match this repo${except(almostPaid.kept)}`)
-  );
-
-  // Also a default skill, and model-invoked rather than a slash command, so a missing
-  // one fails silently in use — Claude just writes shadcn code without the rules.
-  const shadcn = compare(SHADCN_FILES, path.join(repo, 'skills', SHADCN_SKILL), path.join(skillsDir, SHADCN_SKILL));
-  checks.push(
-    shadcn.missing.length
-      ? status('warn', 'shadcn skill', `not installed (${list(shadcn.missing)}); rerun node install.mjs to restore, or ignore this if you removed it on purpose`)
-      : shadcn.modified.length
-        ? status('warn', 'shadcn skill', `customized locally, no longer this repo's: ${list(shadcn.modified)}`)
-        : status('pass', 'shadcn skill', `the shadcn skill is installed and matches this repo${except(shadcn.kept)}`)
+    skillsMissing.length
+      ? status('warn', 'skills', `not installed: ${brief(skillsMissing)}; rerun node install.mjs to restore, or ignore this if you removed them on purpose`)
+      : skillsModified.length
+        ? status('warn', 'skills', `customized locally, no longer this repo's: ${brief(skillsModified)}`)
+        : status('pass', 'skills', `all ${Object.keys(repoSkills).length} skills are installed and match this repo${except(skillsKept)}`)
   );
 
   const { present, settings, error } = parseSettings(settingsPath);
+  let settingsUsable = false;
   if (!present) {
     checks.push(status('warn', 'settings.json', `${settingsPath} does not exist yet`));
   } else if (error) {
@@ -274,6 +199,7 @@ export function runChecks(options = {}) {
     if (problem) {
       checks.push(status('fail', 'settings.json', `unexpected shape: ${problem}`));
     } else {
+      settingsUsable = true;
       const missing = [];
       const wrong = [];
       for (const [event, matcher, script] of HOOK_ENTRIES) {
@@ -294,18 +220,61 @@ export function runChecks(options = {}) {
     }
   }
 
+  // famiglia's guard and stop hooks: the files, and one registration each. A second entry
+  // would run the hook twice; none leaves the guard off with nothing to say so.
+  const famiglia = compare(FAMIGLIA_HOOK_FILES, path.join(repo, 'hooks', 'famiglia'), path.join(hooksDir, 'famiglia'));
+  const unregistered = [];
+  if (settingsUsable) {
+    for (const [event, , script] of FAMIGLIA_HOOKS) {
+      const entries = (settings.hooks?.[event] || []).flatMap((block) => block.hooks)
+        .filter((hook) => String(hook.command || '').replace(/\\/g, '/').includes(famigliaMarker(script)));
+      if (entries.length !== 1) unregistered.push(`${event}:${script}${entries.length ? ` (${entries.length} entries)` : ''}`);
+    }
+  }
+  // The interpreter is baked into each registered command, so a Python upgrade that removes
+  // it leaves a guard that never starts and says nothing.
+  const brokenPython = new Set();
+  if (settingsUsable) {
+    for (const [event, , script] of FAMIGLIA_HOOKS) {
+      for (const hook of (settings.hooks?.[event] || []).flatMap((block) => block.hooks)) {
+        if (!String(hook.command || '').replace(/\\/g, '/').includes(famigliaMarker(script))) continue;
+        const interpreter = interpreterOf(hook.command);
+        try {
+          const version = execFileSync(interpreter, ['-c', 'import sys; print("%d.%d" % sys.version_info[:2])'], { env: options.env ?? process.env, encoding: 'utf8', timeout: 20_000, stdio: ['ignore', 'pipe', 'ignore'] });
+          if (!pythonAtLeast(version)) brokenPython.add(interpreter);
+        } catch { brokenPython.add(interpreter); }
+      }
+    }
+  }
+  checks.push(
+    brokenPython.size
+      ? status('fail', 'famiglia hooks', `the interpreter a registered hook runs with is missing, broken or older than 3.9: ${list([...brokenPython])}. The guard and stop hooks cannot start; rerun node install.mjs`)
+      : famiglia.missing.length
+      ? status('warn', 'famiglia hooks', `missing: ${list(famiglia.missing)}; rerun node install.mjs`)
+      : famiglia.modified.length
+        ? status('warn', 'famiglia hooks', `differ from this repo: ${list(famiglia.modified)}; rerun node install.mjs to restore`)
+        : unregistered.length
+          ? status('warn', 'famiglia hooks', `not registered exactly once in settings.json: ${list(unregistered)}; rerun node install.mjs`)
+          : status('pass', 'famiglia hooks', `the guard and stop hooks are installed${settingsUsable ? ', registered once each,' : ''} and match this repo${except(famiglia.kept)}`)
+  );
+
   // A recommended key you set to a value of your own is not a finding — the installer
   // never overwrites one, and neither does this. Only absence is reported.
   if (isObject(settings)) {
+    // `in` throws on a primitive, and a diagnostic tool that crashes on the broken
+    // settings.json it exists to diagnose is worse than one that reports the keys missing.
+    // An object of yours is checked key by key, the way the installer fills it.
+    const absentKeys = (target, defaults, prefix) => Object.entries(defaults).flatMap(([key, value]) => (
+      isObject(value) && isObject(target[key]) ? absentKeys(target[key], value, `${prefix}${key}.`)
+        : key in (isObject(target) ? target : {}) ? [] : [`${prefix}${key}`]
+    ));
     const absent = [
-      // `in` throws on a primitive, and a diagnostic tool that crashes on the broken
-      // settings.json it exists to diagnose is worse than one that reports the keys missing
-      ...Object.keys(RECOMMENDED_ENV).filter((k) => !(k in (isObject(settings.env) ? settings.env : {}))).map((k) => `env.${k}`),
-      ...Object.keys(RECOMMENDED_SETTINGS).filter((k) => !(k in settings)),
+      ...absentKeys({ env: isObject(settings.env) ? settings.env : {} }, { env: RECOMMENDED_ENV }, ''),
+      ...absentKeys(settings, RECOMMENDED_SETTINGS, ''),
     ];
     checks.push(
       absent.length
-        ? status('warn', 'recommended settings', `no value set for: ${list(absent)}; rerun node install.mjs to fill them in`)
+        ? status('warn', 'recommended settings', `no value set for: ${brief(absent)}; rerun node install.mjs to fill them in`)
         : status('pass', 'recommended settings', 'every recommended env key and setting has a value')
     );
   }
@@ -318,22 +287,21 @@ export function runChecks(options = {}) {
   const value = (k) => settingsEnv[k] ?? shellEnv[k];
   // "0" must not read as disabled — that silences the warning in the case it exists for.
   const truthy = (key) => /^(1|true|yes|on)$/i.test(value(key) || '');
-  const advisorToolOff = truthy('CLAUDE_CODE_DISABLE_ADVISOR_TOOL');
   const rootProblems = [];
-  if (cfg.model !== RECOMMENDED_SETTINGS.model) {
+  // any Opus counts: the recommended value is the alias, and a pinned id is the same choice
+  if (!String(cfg.model || '').toLowerCase().includes(RECOMMENDED_SETTINGS.model)) {
     rootProblems.push(`model is ${cfg.model ? `"${cfg.model}"` : 'unset'}, but the root only decides and delegates, which is worth doing at ${RECOMMENDED_SETTINGS.model}. Set it in settings.json or with /model`);
   }
   if (value('CLAUDE_CODE_EFFORT_LEVEL')) {
     rootProblems.push('CLAUDE_CODE_EFFORT_LEVEL applies to every model at once and overrides the effort: line in each agent file. Unset it and use /effort for the root');
   }
-  for (const key of ['CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE']) {
-    if (value(key)) rootProblems.push(`${key} is set and overrides the model: line in every agent file. Unset it`);
+  // Not CLAUDE_CODE_SUBAGENT_MODEL: the installer sets that one as a default, and a model:
+  // line in an agent file outranks it. FORCE is the one that flattens every agent.
+  if (value('CLAUDE_CODE_SUBAGENT_MODEL_FORCE')) {
+    rootProblems.push('CLAUDE_CODE_SUBAGENT_MODEL_FORCE is set and overrides the model: line in every agent file. Unset it');
   }
   if (truthy('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS')) {
     rootProblems.push('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS makes a named subagent a teammate: its agent file is appended to the default system prompt instead of replacing it, and it inherits the root\'s effort. The reviewer\'s fresh context and the per-role effort: lines both depend on the flag being off. Unset it, or set it to "" in settings.env');
-  }
-  if (cfg.advisorModel && !advisorToolOff) {
-    rootProblems.push(`advisorModel is "${cfg.advisorModel}", so Claude Code's built-in advisor tool runs alongside this topology: each consult is paid twice and it re-reads the whole transcript uncached on every call. Run /advisor off, or set CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1`);
   }
   checks.push(
     rootProblems.length
@@ -341,50 +309,20 @@ export function runChecks(options = {}) {
       : status('pass', 'root model', 'the root runs the recommended model and nothing overrides the agents\' model or effort')
   );
 
-  // --with-workflow ships the rule with every skill it names; one without the others
-  // leaves a dangling reference, so they are one check rather than five
-  const workflowRule = path.join(rulesDir, WORKFLOW_RULE);
-  const workflowSkills = ['ralph-protocol', ...HANDOFF_SKILLS, ...OPTIMIZE_SKILLS];
-  const skillFile = (root, skill) => path.join(root, skill, 'SKILL.md');
-  if (exists(workflowRule) || workflowSkills.some((s) => exists(skillFile(skillsDir, s)))) {
-    const absent = [
-      ...(exists(workflowRule) ? [] : [WORKFLOW_RULE]),
-      ...workflowSkills.filter((s) => !exists(skillFile(skillsDir, s))).map((s) => `${s}/SKILL.md`),
-    ];
-    const rule = compare([WORKFLOW_RULE], path.join(repo, 'rules'), rulesDir);
-    const drifted = [
-      ...rule.modified,
-      ...workflowSkills
-        .filter((s) => exists(skillFile(skillsDir, s)) && !sameBytes(skillFile(path.join(repo, 'skills'), s), skillFile(skillsDir, s)))
-        .map((s) => `${s}/SKILL.md`),
-    ];
-    checks.push(
-      absent.length
-        ? status('warn', 'workflow assets', `the workflow rule and the skills it names install together; missing: ${list(absent)} — rerun node install.mjs --with-workflow`)
-        : drifted.length
-          ? status('warn', 'workflow assets', `customized locally, no longer this repo's: ${list(drifted)}`)
-          : status('pass', 'workflow assets', `the workflow rule and every skill it names are installed and match this repo${except(rule.kept)}`)
-    );
-    checks.push(
-      hasRalphLoop(claudeDir)
-        ? status('pass', 'ralph-loop plugin', 'ralph-loop plugin is installed')
-        : status('warn', 'ralph-loop plugin', 'optional plugin not found; /ralph-loop commands will not exist')
-    );
+  // includeCoAuthoredBy is deprecated for attribution; older installs wrote it and it still
+  // works for now, so this is a nudge rather than a fault.
+  if (cfg.includeCoAuthoredBy !== undefined && cfg.attribution === undefined) {
+    checks.push(status('warn', 'attribution', 'settings.includeCoAuthoredBy is deprecated; replace it with "attribution": { "commit": "", "pr": "" }, or rerun node install.mjs after removing it'));
   }
 
-  // Optional feature, so only checked once it is present. The skill invokes the script
-  // by path: one without the other is a command that fails when you run it.
-  const mergeReadinessDir = path.join(skillsDir, MERGE_READINESS_SKILL);
-  if (exists(mergeReadinessDir)) {
-    const skill = compare(MERGE_READINESS_FILES, path.join(repo, 'skills', MERGE_READINESS_SKILL), mergeReadinessDir);
-    checks.push(
-      skill.missing.length
-        ? status('warn', 'merge-readiness skill', `missing: ${list(skill.missing)}; rerun node install.mjs --with-merge-readiness`)
-        : skill.modified.length
-          ? status('warn', 'merge-readiness skill', `customized locally, no longer this repo's: ${list(skill.modified)}`)
-          : status('pass', 'merge-readiness skill', `skill and its workflow script are installed and match this repo${except(skill.kept)}`)
-    );
-  }
+  // A missing interpreter makes a hook fail non-blocking: the guard would be off with
+  // nothing to say so, which is why this is a failure and not a warning.
+  const python = 'python' in options ? options.python : findPython(shellEnv);
+  checks.push(
+    python
+      ? status('pass', 'python', `${python} runs the guard and stop hooks`)
+      : status('fail', 'python', 'no Python 3.9 or newer found; the guard and stop hooks cannot run and a missing interpreter fails them silently. Install Python (xcode-select --install, python.org, winget install Python.Python.3.12, or your package manager) and rerun node install.mjs')
+  );
 
   // The same comparison update-check.mjs makes, for anyone who does not want the hook — or
   // cannot have it, since it stands down under CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC.
@@ -540,7 +478,7 @@ function currentClaudeVersion(env) {
 }
 
 // Below this an agent file's `effort:` is dropped on every model whose default effort is
-// pinned, which is the model each of the six agents here names.
+// pinned, which is the model each of the seven agents here names.
 const EFFORT_FLOOR = '2.1.267';
 
 // Where Claude Code itself says it reads config. Added in 2.1.268; an older build, no

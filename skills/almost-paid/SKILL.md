@@ -1,6 +1,6 @@
 ---
 name: almost-paid
-description: 'Find the users who almost paid — saw the paywall, started checkout, ran out of free credits, let a trial lapse — size what they are worth, and turn them into a one-screen dashboard with a ready-to-send offer per segment (email + push drafts, CSV export, send gate). Trigger when the user asks about "almost paid", "abandoned checkout", "paywall drop-off", "trial expired", "win-back", "recover revenue", "who should I send an offer to", or wants a revenue-recovery dashboard. Works on any product analytics (Amplitude / Mixpanel / PostHog / warehouse SQL / CSV export) — it needs events, not a vendor. Never sends anything itself: it produces the list, the copy and the numbers, and hands off to the user''s own sender behind a confirm gate.'
+description: "Find the users who almost paid — saw the paywall, started checkout, ran out of free credits, let a trial lapse — size what they are worth, and turn them into a one-screen dashboard with a ready-to-send offer per segment (email + push drafts, CSV export, send gate). Trigger when the user asks about \"almost paid\", \"abandoned checkout\", \"paywall drop-off\", \"trial expired\", \"win-back\", \"recover revenue\", \"who should I send an offer to\", or wants a revenue-recovery dashboard. Works on any product analytics (Amplitude / Mixpanel / PostHog / warehouse SQL / CSV export) — it needs events, not a vendor. Never sends anything itself: it produces the list, the copy and the numbers, and hands off to the user's own sender behind a confirm gate."
 tools: Read, Write, Edit, Bash, Glob, Grep, Agent, AskUserQuestion, WebFetch
 ---
 
@@ -31,7 +31,7 @@ It runs in four steps: **validate the events → cut the segments → price them
    finished, not a sales pitch. Collapsing them into one blast throws away the
    only thing you know about each person — where they stopped.
 3. **Cheap signal beats big signal.** The best predictor of "will pay with a
-   nudge" is _recency + depth_: reached the paywall in the last 7 days AND did
+   nudge" is *recency + depth*: reached the paywall in the last 7 days AND did
    the thing the paywall gates. A person who saw the paywall 90 days ago on
    day one is not "almost paid"; they are churned, and belong to a different
    playbook.
@@ -42,8 +42,8 @@ It runs in four steps: **validate the events → cut the segments → price them
    after the first campaign. Never put an unlabeled projection on a dashboard
    a founder will screenshot.
 5. **Discounts are the last lever, not the first.** Order of offers:
-   _remove friction_ (retry link, finish-the-task credit, one-tap resume) →
-   _add value_ (a bonus, a longer trial, a feature unlock) → _lower price_
+   *remove friction* (retry link, finish-the-task credit, one-tap resume) →
+   *add value* (a bonus, a longer trial, a feature unlock) → *lower price*
    (time-boxed, once). A discount that reaches someone who would have paid
    full price is a loss, and "almost paid" cohorts are exactly where those
    people live.
@@ -61,7 +61,7 @@ It runs in four steps: **validate the events → cut the segments → price them
    visible; the offer per segment with a draft ready. Anything else is
    decoration. It should be worth a screenshot.
 9. **The skill never sends.** It produces the list (CSV), the copy, the
-   numbers and a _command_ for the user's own sender that defaults to dry-run
+   numbers and a *command* for the user's own sender that defaults to dry-run
    and requires an explicit count to go live. Sending is a human decision
    about real people, and the tooling for it is different in every company.
 10. **Measure the lift, not the sends.** A campaign "worked" if the treated
@@ -78,7 +78,7 @@ win-back or lifecycle code. Then ask **only** what tools cannot answer:
 
 1. Where do events live, and how do I query them? (analytics MCP / SQL /
    export path)
-2. What is the source of truth for _purchases_ — analytics or the billing
+2. What is the source of truth for *purchases* — analytics or the billing
    provider? (Almost always the billing provider.)
 3. ARPPU or price list, per platform if they differ.
 4. Which channels can reach users, and what is the unsubscribe mechanism?
@@ -92,17 +92,17 @@ Write the answers to `brief.md` next to this file (gitignored; product-specific)
 For every event the segments depend on, produce a one-line verdict before
 using it. The check is cheap and it is the step people skip.
 
-| Event                         | Check                                                    | Red flag                                               |
-| ----------------------------- | -------------------------------------------------------- | ------------------------------------------------------ |
-| paywall shown                 | daily uniques vs daily new users                         | ratio ≈ 1.0 → fires on every onboarding, not on intent |
-| checkout started              | vs billing-provider "purchase initiated" or trial starts | wildly higher → also fires on restore / relaunch       |
-| purchase                      | vs billing provider's purchase events, same window       | undercount > 10% → use the provider, not analytics     |
-| trial started / expired       | vs provider                                              | mismatch → provider wins                               |
-| credits exhausted / limit hit | fires before or after the block?                         | fires before the gate → not a real block               |
+| Event | Check | Red flag |
+|---|---|---|
+| paywall shown | daily uniques vs daily new users | ratio ≈ 1.0 → fires on every onboarding, not on intent |
+| checkout started | vs billing-provider "purchase initiated" or trial starts | wildly higher → also fires on restore / relaunch |
+| purchase | vs billing provider's purchase events, same window | undercount > 10% → use the provider, not analytics |
+| trial started / expired | vs provider | mismatch → provider wins |
+| credits exhausted / limit hit | fires before or after the block? | fires before the gate → not a real block |
 
 Rule: **for money events, the billing provider is the truth.** Analytics
-events tell you _where_ in the product it happened; the provider tells you
-_whether_ it happened. Join them on user id.
+events tell you *where* in the product it happened; the provider tells you
+*whether* it happened. Join them on user id.
 
 Record the verdicts in `brief.md` under "Event trust". A segment built on a
 red-flagged event gets a warning on the dashboard, not silent use.
@@ -110,19 +110,19 @@ red-flagged event gets a warning on the dashboard, not silent use.
 ## Step 2 — Cut the segments
 
 Six standard segments, from hottest to coolest. Each has a trigger, a window,
-and a _depth_ condition that separates intent from browsing. Adjust windows
+and a *depth* condition that separates intent from browsing. Adjust windows
 to the product's decision cycle (a weekly-billed app: shorter; B2B: longer).
 
-| #   | Segment                   | Trigger                                          | Window    | Depth condition (must also hold)                            | Temperature               |
-| --- | ------------------------- | ------------------------------------------------ | --------- | ----------------------------------------------------------- | ------------------------- |
-| 1   | **Checkout abandoned**    | checkout / purchase-sheet opened, no purchase    | 1–7 days  | —                                                           | hottest                   |
-| 2   | **Payment failed**        | provider: billing error / declined               | 1–14 days | —                                                           | hot (not a discount case) |
-| 3   | **Hit the wall mid-task** | limit / credits exhausted / gated action refused | 1–7 days  | had completed the gated action ≥ 1× before, or was mid-flow | hot                       |
-| 4   | **Paywall, repeated**     | paywall shown ≥ 2 sessions                       | 2–14 days | ≥ 2 distinct sessions, ≥ 1 core action                      | warm                      |
-| 5   | **Trial lapsed, engaged** | trial expired without conversion                 | 1–30 days | ≥ N core actions during trial                               | warm                      |
-| 6   | **Paywall, once, deep**   | paywall shown 1×, no purchase                    | 1–14 days | ≥ 3 core actions before it                                  | cool                      |
+| # | Segment | Trigger | Window | Depth condition (must also hold) | Temperature |
+|---|---|---|---|---|---|
+| 1 | **Checkout abandoned** | checkout / purchase-sheet opened, no purchase | 1–7 days | — | hottest |
+| 2 | **Payment failed** | provider: billing error / declined | 1–14 days | — | hot (not a discount case) |
+| 3 | **Hit the wall mid-task** | limit / credits exhausted / gated action refused | 1–7 days | had completed the gated action ≥ 1× before, or was mid-flow | hot |
+| 4 | **Paywall, repeated** | paywall shown ≥ 2 sessions | 2–14 days | ≥ 2 distinct sessions, ≥ 1 core action | warm |
+| 5 | **Trial lapsed, engaged** | trial expired without conversion | 1–30 days | ≥ N core actions during trial | warm |
+| 6 | **Paywall, once, deep** | paywall shown 1×, no purchase | 1–14 days | ≥ 3 core actions before it | cool |
 
-Everyone else who saw a paywall is _not_ a segment. They are the top of the
+Everyone else who saw a paywall is *not* a segment. They are the top of the
 funnel, and they get the product's normal lifecycle, not an offer.
 
 **Exclusions (apply to all):** purchased on any platform; active trial;
@@ -149,17 +149,17 @@ product, not from a study, and not this repo's numbers. Their only job is to
 give the dashboard a defensible first estimate and a rank order; the first
 campaign replaces them with what actually happened
 (`--conversion segment=rate`), and the dashboard flips that segment's label
-from _assumed_ to _measured_. If a projection is being shown to anyone who
+from *assumed* to *measured*. If a projection is being shown to anyone who
 might act on it, say which rates are still assumed.
 
-| Segment              | Default assumed conversion | Why                                                         |
-| -------------------- | -------------------------- | ----------------------------------------------------------- |
-| 1 checkout abandoned | 8%                         | closest to the money; friction, not doubt                   |
-| 2 payment failed     | 25%                        | they already decided; a working retry link converts         |
-| 3 hit the wall       | 6%                         | intent proven by the block, but the task may be done by now |
-| 4 paywall repeated   | 3%                         | interest, not decision                                      |
-| 5 trial lapsed       | 4%                         | knew the product, chose not to pay once already             |
-| 6 paywall once       | 1.5%                       | mostly browsing                                             |
+| Segment | Default assumed conversion | Why |
+|---|---|---|
+| 1 checkout abandoned | 8% | closest to the money; friction, not doubt |
+| 2 payment failed | 25% | they already decided; a working retry link converts |
+| 3 hit the wall | 6% | intent proven by the block, but the task may be done by now |
+| 4 paywall repeated | 3% | interest, not decision |
+| 5 trial lapsed | 4% | knew the product, chose not to pay once already |
+| 6 paywall once | 1.5% | mostly browsing |
 
 Expected revenue = size × ARPPU × conversion. ARPPU is per platform when
 platforms differ (web billing and app stores routinely do — different prices,
@@ -167,24 +167,24 @@ different refund rates). Refund rate is subtracted: if a channel refunds 5%,
 its ARPPU is 95% of list.
 
 The tool also emits a **"what a discount costs" line**: for a segment that
-would have converted at rate _r_ without an offer, a _d_% discount sent to all
+would have converted at rate *r* without an offer, a *d*% discount sent to all
 of them costs `size × ARPPU × r × d` in margin from people who'd have paid
 anyway. Show this next to the projected lift; it is the argument for
 principle 5.
 
 ## Step 4 — Offers per segment
 
-Match the offer to _where they stopped_. Drafts live in
+Match the offer to *where they stopped*. Drafts live in
 `templates/offers.md` with placeholders; adapt the voice, keep the structure.
 
-| Segment              | Offer                                                                     | Channel                                           | Cadence                        |
-| -------------------- | ------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------ |
-| 1 checkout abandoned | one-tap resume link to the exact plan; no discount on first touch         | push (same day) → email (day 2)                   | 2 touches, 3 days              |
-| 2 payment failed     | "your card didn't go through" + retry link; never a discount              | email (immediate) → push (day 1)                  | 2 touches                      |
-| 3 hit the wall       | finish-the-task credit: a small grant that completes what they were doing | push (same day)                                   | 1 touch, then normal lifecycle |
-| 4 paywall repeated   | value-add: extended trial / bonus feature, time-boxed                     | email                                             | 1 touch + reminder day 3       |
-| 5 trial lapsed       | time-boxed discount, once, with a hard expiry in the link                 | email (day 1) → email (day 5, "expires tomorrow") | 2 touches                      |
-| 6 paywall once       | nothing paid; a content/education touch, or leave to lifecycle            | email                                             | 1 touch                        |
+| Segment | Offer | Channel | Cadence |
+|---|---|---|---|
+| 1 checkout abandoned | one-tap resume link to the exact plan; no discount on first touch | push (same day) → email (day 2) | 2 touches, 3 days |
+| 2 payment failed | "your card didn't go through" + retry link; never a discount | email (immediate) → push (day 1) | 2 touches |
+| 3 hit the wall | finish-the-task credit: a small grant that completes what they were doing | push (same day) | 1 touch, then normal lifecycle |
+| 4 paywall repeated | value-add: extended trial / bonus feature, time-boxed | email | 1 touch + reminder day 3 |
+| 5 trial lapsed | time-boxed discount, once, with a hard expiry in the link | email (day 1) → email (day 5, "expires tomorrow") | 2 touches |
+| 6 paywall once | nothing paid; a content/education touch, or leave to lifecycle | email | 1 touch |
 
 Rules baked into every draft: one clear CTA; the offer's terms stated
 exactly as the billing system will charge them (if the code is edited later
@@ -212,7 +212,7 @@ The skill's output for sending is: per segment, a CSV
 command for **the user's own** sender. Whatever that sender is, the command
 must:
 
-- default to `--dry-run` and print the count it _would_ send;
+- default to `--dry-run` and print the count it *would* send;
 - require `--execute --confirm <exact count>` to go live — a wrong number
   refuses;
 - write `sent/{campaign}/{user_id}` before each send and skip logged users
@@ -243,12 +243,12 @@ at day 30.
 
 ## Shared tools
 
-| Step | Tool                                                                                                                                                         |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Step | Tool |
+|---|---|
 | 3, 5 | `tools/cohort_value.py` — offline: cohort CSV + ARPPU + assumed conversion → size, expected revenue, discount cost, priority; `--dashboard` renders the HTML |
 
 Querying the analytics source is done with whatever the user has (MCP, SQL,
-export) — the skill specifies _what_ to pull (`templates/cohort-spec.md`),
+export) — the skill specifies *what* to pull (`templates/cohort-spec.md`),
 not how.
 
 ## Tactical notes

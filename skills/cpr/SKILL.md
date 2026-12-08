@@ -21,7 +21,7 @@ their contents.
    style. Polish only — this is not a test/tsc/lint run.
 2. **Shape + publish** (`pr-update`). Topical commits, title and body that
    describe the change as a whole, media in an existing body preserved
-   verbatim.
+   verbatim, prose through `no-tropes`.
 3. End with the PR/MR as a markdown link — number **and** full forge URL.
 
 ## Order matters
@@ -32,7 +32,7 @@ exists.
 
 ## Stop conditions
 
-- UI work: don't start until the user likes the UI.
+- UI work: don't start until the user likes the UI (`ui-only`).
 - Nothing to clean is a valid outcome — say so in one line and go to step 2.
 - Don't stall on a clean pass. If polish keeps expanding, that's scope creep;
   ship the narrow version.
@@ -41,4 +41,5 @@ exists.
 
 - **In:** polish the diff, shape commits, create or update the PR/MR, print the
   link.
-- **Out:** CI and review threads (`pr-ready`), merging.
+- **Out:** CI and review threads (`pr-ready`), triage/salvage (`pr-triage`),
+  stacked bases (`stacked-pr`), merging.

@@ -13,7 +13,6 @@ product is — they already know.
 ## 1 · Checkout abandoned — resume link, no discount
 
 **Push (same day)**
-
 > You were one tap away. Your {plan} is still here → {resume_link}
 
 **Email (day 2)**
@@ -45,7 +44,6 @@ Subject: `your payment didn't go through`
 > Nothing else changes; the plan and price stay as they were.
 
 **Push (day 1)**
-
 > Your {plan} payment didn't go through — update your card to keep access → {retry_link}
 
 ---
@@ -53,10 +51,9 @@ Subject: `your payment didn't go through`
 ## 3 · Hit the wall mid-task — finish-the-task credit
 
 **Push (same day)**
-
 > You were mid-{task} when you ran out of {credits}. We added {n} so you can finish → {deep_link_to_task}
 
-_(No pitch. The upgrade prompt appears naturally when they finish.)_
+*(No pitch. The upgrade prompt appears naturally when they finish.)*
 
 ---
 
@@ -74,7 +71,6 @@ Subject: `{feature} is open for you until {date}`
 > After that it goes back behind {plan} at {price}/{period}.
 
 **Reminder (day 3)**
-
 > {feature} closes for you {tomorrow / on {date}} → {open_link}
 
 ---
