@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 // upstream. Only vN.N.N sorts. The version is the Claude Code release this copy was last
 // tuned and tested against, so a version names where the work stopped. Tags before
 // v2.1.339 used their own numbering and were removed.
-export const VERSION = '2.1.339';
+export const VERSION = '2.1.351';
 export const STATE_FILE = '.consigliere-state.json';
 
 // Every file under dir as a sorted, forward-slash path relative to it; none when dir is
