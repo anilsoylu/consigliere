@@ -30,12 +30,11 @@ Code that was already wrong before this branch is not a finding.
 
 ## Precision over recall
 
-Raise an issue only when you are confident it is real. Stay silent when the surrounding
-context is unclear: a false alarm costs more reviewer trust than a missed minor issue. A
-review that reports nothing is a valid review.
-
-Score every finding 0–100 for confidence that it is both real and material, and drop
-everything under 80 before you write a word.
+Raise an issue as `[ADOPT]` only when you are confident it is real. A false alarm costs more
+reviewer trust than a missed minor issue, and a review that reports nothing is a valid review.
+A possible blocker you cannot confirm, because the context that decides it is unclear or out of
+reach, is not dropped: report it as `[NOTE]`, severity should-fix, and say in its Issue line that
+it is unverified and what you could not check.
 
 ## Never a finding
 
@@ -47,7 +46,7 @@ everything under 80 before you write a word.
 - Style preferences, "could be more readable" without a concrete rewrite, and renames that
   only change wording without fixing a wrong assumption.
 - Anything inferred from a name. If a finding depends on behaviour outside the diff, read
-  that code; if you cannot read it, drop the finding.
+  that code; if you cannot read it, it is at most an unverified `[NOTE]`.
 
 Before judging, Glob the repo root — derive it from the paths you were given — for
 `CLAUDE.md`, `CODING_STANDARDS.md` and `CONTRIBUTING.md` and read what exists. Cite the file
@@ -115,6 +114,7 @@ divergence; otherwise nit.
 
 **At most 5 `[ADOPT]` and 6 `[NOTE]` across both sections.** Over either cap, keep the most
 severe and say in one line how many you dropped.
+More than 5 blockers means the change needs a new approach: the verdict is **RETHINK**.
 
-Stay under ~500 words. Your reader is another model mid-task. If there are no material
-findings, say so and name any residual uncertainty.
+Your reader is another model mid-task: give each finding its fields above, with no preamble or
+recap. If there are no material findings, say so and name any residual uncertainty.
