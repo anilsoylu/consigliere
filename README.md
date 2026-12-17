@@ -111,7 +111,7 @@ Hooks:
 
 ## Versions and upgrades
 
-A release is numbered after the Claude Code version it was last tuned and tested against, so `2.1.339` means Claude Code 2.1.339. Type `/consig-upgrade`, or in a terminal:
+A release is numbered after the Claude Code version it was last tuned and tested against, so `2.1.351` means Claude Code 2.1.351. Type `/consig-upgrade`, or in a terminal:
 
 ```bash
 cd consigliere && git pull && node install.mjs

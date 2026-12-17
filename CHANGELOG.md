@@ -4,7 +4,7 @@ Releases are plain `git tag v<major>.<minor>.<patch>`; `manifest.mjs` carries th
 number and `update-check.mjs` compares the two. Entries before this file existed were
 reconstructed from the tag history.
 
-## Unreleased
+## 2.1.351 — 2026-12-17
 
 - Skills synced from famiglia-agent-skills v1.1.7 (commit `b47e67e`, was `7c1320e`). New skill
   `bold-store-screenshots` (74 skills in total). The `tester` agent proves each new test red once with a planted
