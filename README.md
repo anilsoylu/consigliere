@@ -96,7 +96,7 @@ Only where you have no value of your own:
 
 ## What's inside
 
-Skills: all of famiglia-agent-skills, synced byte for byte at the commit in `famiglia.lock.json`, plus consigliere's own `consig-upgrade`, 73 in total. Four files in `overlays/` change famiglia's `ui-flow`, `dev-flow` and `worker` agent so build steps go to a worker and plans live in `plans/`.
+Skills: all of famiglia-agent-skills, synced byte for byte at the commit in `famiglia.lock.json`, plus consigliere's own `consig-upgrade`, 74 in total. Four files in `overlays/` change famiglia's `ui-flow`, `dev-flow` and `worker` agent so build steps go to a worker and plans live in `plans/`.
 
 Rules: `orchestrator.md` (routing, delegation, what to do when something is denied) and `coding-discipline.md`.
 

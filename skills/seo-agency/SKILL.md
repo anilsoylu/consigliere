@@ -11,9 +11,9 @@ metadata:
 
 # SEO agency
 
-The user's SEO process, built from the playbooks in `sources/seo-prompt/`. The agent does the legwork. The user keeps the
-judgment at a few fixed points: what the business is, which battle to fight, the first page of each pattern, and
-anything that publishes, deletes, redirects or costs money.
+The user's SEO process. The agent does the legwork. The user keeps the judgment at a few fixed points: what the
+business is, which battle to fight, the first page of each pattern, and anything that publishes, deletes, redirects or
+costs money.
 
 ## 1. Start of every task
 

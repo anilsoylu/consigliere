@@ -4,6 +4,15 @@ Releases are plain `git tag v<major>.<minor>.<patch>`; `manifest.mjs` carries th
 number and `update-check.mjs` compares the two. Entries before this file existed were
 reconstructed from the tag history.
 
+## Unreleased
+
+- Skills synced from famiglia-agent-skills v1.1.7 (commit `b47e67e`, was `7c1320e`). New skill
+  `bold-store-screenshots` (74 skills in total). The `tester` agent proves each new test red once with a planted
+  defect, keeps fixtures small and in memory, and reports slow tests. `reviewer`, `review`, `seo-agency` and
+  `suck-codebase` get famiglia's prompt-audit follow-ups.
+- The `dev-flow` overlay is rebased on famiglia's current file. It keeps routing build work to `worker` and picks up
+  upstream's rule that only the user's own rules, not a repo's `CLAUDE.md`, count as a request to commit or merge.
+
 ## 2.1.339 — 2026-12-08
 
 From this release the version is the Claude Code release consigliere was last tuned and tested against

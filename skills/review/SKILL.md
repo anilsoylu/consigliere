@@ -50,8 +50,9 @@ steps below paste the sha and use `Write`. **`<skill-dir>`** is the folder holdi
    whether every cited path is in the diff that was handed over. It reports and exits 0. A mismatch is yours to
    judge and never goes back to the reviewer.
 
-5. **Route.** A `fork` fixes every `[ADOPT]`, citing each by ID. Root re-runs the verifier,
-   and a green run closes the finding — nothing re-reviews the fix. **Write** `[NOTE]`
+5. **Route.** A `RETHINK` verdict goes to the user with the findings and no fork runs: the change
+   needs a new approach, not patches. Otherwise, a `fork` fixes every `[ADOPT]`, citing each by ID.
+   Root re-runs the verifier, and a green run closes the finding — nothing re-reviews the fix. **Write** `[NOTE]`
    findings, by ID and severity, under `## Found while working` in the PR body
    (`pr-update`), or in the final reply when there's no PR; a follow-up nobody wrote down is
    a finding nobody made.

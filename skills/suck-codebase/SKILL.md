@@ -27,7 +27,9 @@ Besides untangling the codebase, there are two other things you may do:
 | **Comments** | Remove comments that only restate the code.                                          |
 | **Tests**    | Remove tests that wouldn't catch a real bug, and fix the ones that fail without one. |
 
-List these (with their exact descriptions) for the user and ask which ones to do. Then do only those.
+List these (with their exact descriptions) for the user and ask which ones to do. Then do only those. In the same
+question, say that each check pass (step 5) starts 4 subagents and that the run stops after 3 passes unless the user
+says to go on.
 
 **1.5 Set a baseline**
 
@@ -121,7 +123,9 @@ If the user chose Tests, do this last, because tests are your regression safety 
 
 **5. Check, and repeat until done**
 
-Have subagents search for special cases, hidden links, needless links and surplus. **Do not stop until there is nothing worth fixing left.**
+Have subagents search for special cases, hidden links, needless links and surplus. Repeat steps 2 to 5 until the "You're
+done when" list below holds, for at most 3 passes. After the third, list what is left and ask the user whether to run
+another pass.
 
 Run subagents like this:
 
